@@ -38,6 +38,8 @@ def tool(name, description, properties, optional=()):
 
 
 MAX_OUTPUT = 24000
+# Saída de comando e busca fica no contexto e é relida a cada passo seguinte; a íntegra vai para arquivo.
+COMMAND_OUTPUT = 12000
 READ_LINES = 2000
 READ_DEFAULT = 400
 LINE_CHARS = 2000
@@ -173,13 +175,32 @@ def glob_matcher(pattern):
     return re.compile('(?:' + '|'.join(alternatives) + r')\Z').match
 
 
-def clip_middle(text, budget, note=''):
-    """Erros costumam estar no fim: preserva o início e, principalmente, o final."""
+ERROR_LINE = re.compile(r'error|exception|failed|failure|fatal|traceback|panic|erro|falh', re.IGNORECASE)
+ERROR_LINES, ERROR_LINE_CHARS = 10, 300
+
+
+def clip_middle(text, budget, note='', keep_errors=False):
+    """Erros costumam estar no fim: preserva o início e, principalmente, o final.
+
+    Em saídas de comando, linhas de erro do trecho omitido também sobrevivem (ideia do
+    observation trimmer do omni-token-optimizer): um teste que falhou no meio de um log
+    longo não some só por não estar nas pontas.
+    """
     if len(text) <= budget:
         return text
     head = budget // 3
-    omitted = len(text) - budget
-    return (text[:head] + f'\n[… {omitted:,} caracteres omitidos no meio{note} …]\n' + text[len(text) - (budget - head):])
+    errors = ''
+    if keep_errors:
+        middle = text[head:len(text) - (budget - head)].splitlines()[1:-1]  # Sem as linhas partidas nas bordas.
+        found = [line[:ERROR_LINE_CHARS] for line in middle if ERROR_LINE.search(line)]
+        if found:
+            errors = (f'[… {len(found):,} linha(s) com erro no trecho omitido; primeiras {min(len(found), ERROR_LINES)}:]\n'
+                      + '\n'.join(found[:ERROR_LINES]) + '\n')
+            errors = errors[:budget // 4]
+            head = (budget - len(errors)) // 3
+    tail = budget - head - len(errors)
+    omitted = len(text) - head - tail
+    return (text[:head] + f'\n[… {omitted:,} caracteres omitidos no meio{note} …]\n' + errors + text[len(text) - tail:])
 
 
 def change_preview(relative, before, after):
@@ -656,7 +677,7 @@ class ProjectTools:
         if not lines:
             return 'Nenhuma ocorrência.'
         note = f'\n[Resultado limitado a {MATCH_LINES} linhas; refine pattern, path ou glob.]' if len(lines) > MATCH_LINES else ''
-        return clip_middle('\n'.join(lines[:MATCH_LINES]), MAX_OUTPUT - 300) + note
+        return clip_middle('\n'.join(lines[:MATCH_LINES]), COMMAND_OUTPUT - 300) + note
 
     def search(self, expression, base, matches, files_only, context):
         """Busca sem ripgrep: arquivos de texto até 2 MB, mesmo formato de saída."""
@@ -756,13 +777,13 @@ class ProjectTools:
                       'aumente timeout (até 600) ou use background=true.\n')
             if boxed:
                 header = sandbox.NOTE + header
-            budget = MAX_OUTPUT - len(header) - 300
+            budget = COMMAND_OUTPUT - len(header) - 300
             if len(text) > budget:
                 saved = self.output_directory() / f'{time.strftime("%Y%m%d-%H%M%S")}-{uuid4().hex[:6]}.txt'
                 saved.write_text(text, encoding='utf-8')
                 note = (f'\n[Saída de {size:,} bytes; íntegra em {saved.relative_to(self.root)} '
                         '(use read_file com offset ou grep).]')
-                return header + clip_middle(text, budget) + note
+                return header + clip_middle(text, budget, keep_errors=True) + note
             return header + text
 
     def start_background(self, argv, command, options):
@@ -803,7 +824,7 @@ class ProjectTools:
             remaining = source.seek(0, os.SEEK_END) - entry['offset']
         header = (f'Em execução há {int(time.monotonic() - entry["started"])}s · {entry["command"][:120]}\n' if code is None else
                   f'Código de saída: {code}\n' if code >= 0 else f'Comando encerrado por sinal {-code}.\n')
-        text = clip_middle(raw.decode('utf-8', errors='replace'), MAX_OUTPUT - len(header) - 300)
+        text = clip_middle(raw.decode('utf-8', errors='replace'), COMMAND_OUTPUT - len(header) - 300, keep_errors=True)
         if remaining > 0:
             text += f'\n[Mais {remaining:,} bytes de saída; consulte novamente.]'
         return header + (text or '[Sem saída nova.]')

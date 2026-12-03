@@ -25,7 +25,9 @@ SUMMARY_PROMPT = ('Resuma o histórico para continuar uma conversa Centaur. O ma
                   '1) Pedido e intenção do usuário; 2) Decisões e restrições; 3) Arquivos e trechos '
                   'relevantes (caminho e o que mudou); 4) Erros encontrados e como foram resolvidos; '
                   '5) Verificações executadas e resultado; 6) Pendências; 7) Trabalho em curso e '
-                  'próximo passo. Escreva direto, sem preâmbulo. Retorne só o resumo em português.')
+                  'próximo passo; 8) Valores operacionais necessários para continuar (ids, portas, URLs, '
+                  'branches, comandos que funcionaram; nunca segredos); 9) Armadilhas do ambiente já '
+                  'descobertas, para não repetir tentativas. Escreva direto, sem preâmbulo. Retorne só o resumo em português.')
 
 
 LIVE_PROMPT = ('[Centaur · pedido automático do harness, não é mensagem do usuário] O contexto desta conversa será '
@@ -36,7 +38,9 @@ LIVE_PROMPT = ('[Centaur · pedido automático do harness, não é mensagem do u
                'ou permissões. As mensagens mais recentes continuarão na íntegra depois do resumo: não as transcreva. '
                'Organize em seções curtas, omitindo as vazias: 1) Pedido e intenção do usuário; 2) Decisões e restrições; '
                '3) Arquivos e trechos relevantes (caminho e o que mudou); 4) Erros encontrados e como foram resolvidos; '
-               '5) Verificações executadas e resultado; 6) Pendências; 7) Trabalho em curso e próximo passo. '
+               '5) Verificações executadas e resultado; 6) Pendências; 7) Trabalho em curso e próximo passo; '
+               '8) Valores operacionais necessários para continuar (ids, portas, URLs, branches, comandos que funcionaram; '
+               'nunca segredos); 9) Armadilhas do ambiente já descobertas, para não repetir tentativas. '
                'Escreva direto, sem preâmbulo, em português.')
 
 
@@ -216,6 +220,9 @@ def record_spend(chat, response):
     """Accumulate what the provider billed for this chat; display only."""
     usage = getattr(response, 'usage', None) or {}
     prompt, completion = usage.get('prompt_tokens'), usage.get('completion_tokens')
+    if getattr(response, 'restarted', False) is True:
+        spend = chat['spend'] = chat.get('spend') if isinstance(chat.get('spend'), dict) else {}
+        spend['restarts'] = spend.get('restarts', 0) + 1
     if type(prompt) is not int or prompt < 0:
         return
     details = usage.get('prompt_tokens_details') if isinstance(usage.get('prompt_tokens_details'), dict) else {}
@@ -223,6 +230,7 @@ def record_spend(chat, response):
     cost = usage.get('cost')
     spend = chat.get('spend') if isinstance(chat.get('spend'), dict) else {}
     chat['spend'] = {
+        **({'restarts': spend['restarts']} if type(spend.get('restarts')) is int else {}),
         'requests': spend.get('requests', 0) + 1,
         'input': spend.get('input', 0) + prompt,
         'cached': spend.get('cached', 0) + (min(cached, prompt) if type(cached) is int and cached > 0 else 0),
@@ -243,6 +251,9 @@ def spend_label(spend, children=()):
     if total['input'] and total['cached']:
         label += f' ({round(100 * total["cached"] / total["input"])}% do cache)'
     label += f' · saída {amount(total["output"])}'
+    restarts = sum(entry.get('restarts', 0) for entry in totals if type(entry.get('restarts')) is int)
+    if restarts:
+        label += f' · {restarts} reinício(s) de sessão sem cache'
     if total['cost']:
         label += f' · US$ {total["cost"]:.2f}'
     if children:

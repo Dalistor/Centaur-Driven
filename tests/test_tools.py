@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from centaur_cli.interaction import TurnCancelled
 from centaur_cli.permissions import TRUSTED_PATH
-from centaur_cli.tools import ProjectTools, MAX_OUTPUT, glob_matcher, stop_background
+from centaur_cli.tools import ProjectTools, MAX_OUTPUT, COMMAND_OUTPUT, glob_matcher, stop_background
 
 
 class ToolTests(unittest.TestCase):
@@ -143,10 +143,18 @@ class ToolTests(unittest.TestCase):
         self.assertFalse(glob_matcher('src/*.py')('src/a/c.py'))
         self.assertFalse(glob_matcher('*.py')('a.pyc'))
 
+    def test_long_command_output_keeps_error_lines_from_the_omitted_middle(self):
+        result = self.tools().execute('run_command', {'command': 'seq 1 10000; echo "FAILED test_meio - AssertionError"; seq 1 10000'})
+        self.assertLessEqual(len(result), COMMAND_OUTPUT)
+        self.assertIn('caracteres omitidos no meio', result)
+        self.assertIn('FAILED test_meio - AssertionError', result)
+        quiet = self.tools().execute('run_command', {'command': 'seq 1 20000'})
+        self.assertNotIn('linha(s) com erro', quiet)
+
     def test_long_command_output_keeps_the_end_and_saves_the_full_text(self):
         result = self.tools().execute('run_command', {'command': 'seq 1 20000; echo FALHA-NO-FIM; exit 3'})
         self.assertTrue(result.startswith('Código de saída: 3\n1\n2\n'))
-        self.assertLessEqual(len(result), MAX_OUTPUT)
+        self.assertLessEqual(len(result), COMMAND_OUTPUT)
         self.assertIn('FALHA-NO-FIM', result)
         self.assertIn('caracteres omitidos no meio', result)
         saved = self.root / result.rsplit('íntegra em ', 1)[1].split(' ')[0]

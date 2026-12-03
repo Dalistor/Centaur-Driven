@@ -194,6 +194,7 @@ class NativeSessionTests(unittest.TestCase):
         self.assertIn('Resumo de mensagens anteriores', log[1]['text'])
         self.assertIn('continue', log[1]['text'])
         self.assertEqual(len(native_session.SESSIONS), 1)
+        self.assertEqual(self.chat['spend'].get('restarts'), 1)  # Só o reenvio sem cache conta; a abertura não.
 
     def test_invalid_call_is_answered_to_the_model_without_executing_anything(self):
         reply = self.turn('chamada inválida')

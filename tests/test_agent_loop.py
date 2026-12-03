@@ -158,6 +158,12 @@ class AgentLoopTests(unittest.TestCase):
         label = spend_label(self.chat['spend'], [{'requests': 1, 'input': 1000, 'cached': 0, 'output': 10, 'cost': 0}, None])
         self.assertEqual(label, 'Este chat: 3 chamadas · entrada 5k (60% do cache) · saída 210 · US$ 0.01 · inclui 1 subagente(s)')
         self.assertEqual(spend_label(None), '')
+        restarted = ModelReply({}, 'main', {})
+        restarted.restarted = True
+        record_spend(self.chat, restarted)
+        record_spend(self.chat, ModelReply({}, 'main', {'prompt_tokens': 10, 'completion_tokens': 1}))
+        self.assertEqual(self.chat['spend']['restarts'], 1)
+        self.assertIn('· 1 reinício(s) de sessão sem cache', spend_label(self.chat['spend']))
 
     def test_budget_compaction_that_stalls_is_deferred_instead_of_blocking_the_turn(self):
         from centaur_cli.context import CompactionPaused

@@ -548,6 +548,8 @@ def complete(client, model, messages, tools, *, effort, speed, timeout, owner=No
         try:
             reply = session.advance(conversation, tools, timeout=timeout, cancel_event=cancel_event,
                                     on_progress=on_progress, on_delta=on_delta)
+            # Sessão nova para conversa já em andamento: o histórico inteiro foi reenviado sem cache.
+            reply.restarted = not reused and len(conversation) > 1
             session.used, session.busy = time.monotonic(), False
             return reply
         except (SessionMismatch, SessionUnavailable, BrokenPipeError, ConnectionError) as error:
