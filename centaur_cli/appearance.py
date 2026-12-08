@@ -6,6 +6,7 @@ import sys
 import time
 import unicodedata
 
+from .completion import COMMANDS
 from .credits import CreditBalance, credit_label
 from .native_usage import native_label
 from .graphics import WelcomeAnimation, flat_symbol, mesh
@@ -690,7 +691,8 @@ class TerminalView:
             choices = terminal.completion.options[start:start + visible]
             popup_top = composer_separator - len(choices) - 1
             prefix = terminal.completion.context[1]
-            heading = 'Skills Centaur ($)' if prefix == '$' else 'Skills do projeto (@) · .centaur/skills'
+            heading = ('Comandos locais (/)' if prefix == '/' else 'Skills Centaur ($)' if prefix == '$'
+                       else 'Skills do projeto (@) · .centaur/skills')
             popup_width = transcript_left + transcript_width - 1 if sidebar else width - 5
             self.put(screen, popup_top, 2, ' ' * popup_width)
             self.put(screen, popup_top, 3, f'{heading} · {len(terminal.completion.options)}', 'green', popup_width - 1)
@@ -699,11 +701,12 @@ class TerminalView:
                 style = 'selected' if selected else 'text'
                 row = popup_top + index + 1
                 self.put(screen, row, 2, ' ' * popup_width, style)
-                self.put(screen, row, 3, f'{">" if selected else " "} {prefix}{name}', style, popup_width - 1)
+                detail = f'  {COMMANDS[name][1]}' if prefix == '/' else ''
+                self.put(screen, row, 3, f'{">" if selected else " "} {(prefix + name).ljust(13) if detail else prefix + name}{detail}', style, popup_width - 1)
         # The composer follows the same reading column as the conversation.
         self.put(screen, composer_separator, composer_left, '─' * composer_width, 'line')
         notice = terminal.notice
-        if terminal.browser and not terminal.rename_target and not notice.startswith(('Aguarde', 'Não', 'Este', 'Esta', 'Abra', 'Erro', 'Chat', 'Chave')):
+        if terminal.browser and not terminal.rename_target and not notice.startswith(('Aguarde', 'Não', 'Este', 'Esta', 'Abra', 'Erro', 'Chat', 'Chave', 'Interrompendo')):
             notice = ('Enter abre coordenador/input · Esc lista · PgUp/PgDn lê.' if terminal.agent_preview else 'N cria chat · Tab alterna chats/agentes · Esc volta ao chat/input · limpeza após 64h.')
         elif terminal.question:
             notice = terminal.question.error or ('Digite abaixo e pressione Enter.' if terminal.question.custom else 'Escolha uma resposta; Esc pula a pergunta.')
@@ -713,7 +716,8 @@ class TerminalView:
             notice = terminal.settings.error or terminal.settings.catalog_status or notice
         if (not terminal.browser and not terminal.approval and not terminal.settings
                 and not terminal.rename_target and not terminal.question and terminal.completion.context
-                and not terminal.completion.options and terminal.completion.dismissed != terminal.draft):
+                and not terminal.completion.options and terminal.completion.dismissed != terminal.draft
+                and terminal.completion.context[1] != '/'):
             prefix = terminal.completion.context[1]
             notice = ('Nenhuma skill adicional encontrada em .centaur/skills/.' if prefix == '@'
                       else 'Nenhuma skill Centaur corresponde ao nome digitado.')
@@ -776,7 +780,8 @@ class TerminalView:
         self.put(screen, height - 2, footer_left, context, calm.get(context_style, context_style), context_width)
         self.put(screen, height - 2, footer_left + footer_width - cell_width(credits), credits, calm.get(credit_style, credit_style))
         hints = ('Enter salvar · Esc cancelar · Ctrl+U limpar' if terminal.rename_target else
-                 'Enter coordenador · Esc lista · PgUp/PgDn ler subagente' if terminal.agent_preview and terminal.browser else
+                 'Enter coordenador · X interromper · Esc lista · PgUp/PgDn ler subagente' if terminal.agent_preview and terminal.browser else
+                 '↑↓ escolher · Enter abrir · X interromper subagente · Tab chats/agentes · Esc voltar' if terminal.browser and terminal.browser_mode == 'agents' else
                  '↑↓ escolher · Enter abrir · N novo chat · Tab chats/agentes · Esc voltar' if terminal.browser else
                  'Aguarde a validação…' if terminal.settings and terminal.settings.pending else
                  '↑↓/Tab escolher · Enter responder · Esc pular · PgUp/PgDn ler' if terminal.question else

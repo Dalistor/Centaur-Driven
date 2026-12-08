@@ -75,8 +75,10 @@ while True:
         break
     received += 1
     blocks = message['message']['content']
-    text = blocks[0]['text']
-    log.write(json.dumps({'pid': os.getpid(), 'text': text, 'blocks': [block.get('text') for block in blocks], 'system': open(arguments[arguments.index('--system-prompt-file') + 1]).read()[:40]}) + '\n'); log.flush()
+    said = lambda value: value.removeprefix('<user_query>\n').removesuffix('\n</user_query>') if isinstance(value, str) else value
+    raw = blocks[0]['text']
+    text = said(raw)
+    log.write(json.dumps({'pid': os.getpid(), 'text': text, 'raw': raw, 'blocks': [said(block.get('text')) for block in blocks], 'system': open(arguments[arguments.index('--system-prompt-file') + 1]).read()[:40]}) + '\n'); log.flush()
     if text.startswith('morra'):
         sys.exit(3)
     if text.startswith('espere'):
@@ -145,6 +147,8 @@ class NativeSessionTests(unittest.TestCase):
         self.assertEqual(self.turn('e agora?'), '2|eco:e agora?')
         log = self.received()
         self.assertEqual([entry['text'] for entry in log], ['leia o arquivo', 'e agora?'])  # Só o que mudou é enviado.
+        # A fala do usuário vai marcada: sem a marca, um turno não é ele.
+        self.assertEqual(log[0]['raw'], '<user_query>\nleia o arquivo\n</user_query>')
         self.assertEqual(len({entry['pid'] for entry in log}), 1)
         self.assertTrue(log[0]['system'].startswith('Você é Centaur'))
         self.assertEqual(self.chat['context_usage']['provider_count'], True)

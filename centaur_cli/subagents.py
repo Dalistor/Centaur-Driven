@@ -11,7 +11,7 @@ from .agent import run_turn
 from .history import ChatStore
 from .tools import ProjectTools, LARGE_DELIVERY, glob_matcher
 from .interaction import TurnCancelled
-from .agent_runtime import AgentGroup, AGENT_TOOLS, DEFAULT_WAIT
+from .agent_runtime import AgentGroup, AGENT_TOOLS, DEFAULT_WAIT, USER_STOPPED
 
 COST_TIERS = ('low', 'medium', 'high', 'xhigh', 'max')
 DELEGATE_TASK = {
@@ -134,7 +134,7 @@ class SubagentTools:
         self.ask_callback = getattr(base, 'agent_ask', base.ask_user)
         self.cancel_event = base.cancel_event
         self.group = group or AgentGroup(base.root, parent_id, base.cancel_event, registry=registry)
-        self.cancel_event = self.group.cancel_event
+        self.cancel_event = self.group.scope(parent_id)  # O do próprio executor; no principal, o da árvore.
         self.background = background
         self.routing = getattr(client, 'allows_model_routing', True)
         delegation = copy.deepcopy(DELEGATE_TASK)
@@ -334,7 +334,7 @@ class SubagentTools:
                                      f'Subagente {title}\n{description}', getattr(description, 'remember', ()), getattr(description, 'family', ()))),
                                  protected_keys=self.base.protected_keys, approval_mode=self.approval_mode,
                                  ask_user=(lambda question, options: interact(self.ask_callback, question, options)) if self.ask_callback else None,
-                                 cancel_event=self.cancel_event)
+                                 cancel_event=self.group.scope(chat['id']))
             tools.agent_approve, tools.agent_ask = self.approve_callback, self.ask_callback
             tools.executor = True  # A checagem de fim de turno é do principal, com o trabalho integrado.
             tools.owned = owned
@@ -377,7 +377,8 @@ class SubagentTools:
                 report = chat['messages'][-1].get('content') or ''
             except TurnCancelled:
                 chat['status'] = 'cancelled'
-                report = 'Execução interrompida; confira ações já aplicadas.'
+                report = (USER_STOPPED if self.group.stopped_by_user(chat['id']) and not self.cancel_event.is_set()
+                          else 'Execução interrompida; confira ações já aplicadas.')
             except Exception as error:
                 chat['status'] = 'failed'
                 report = self.base.redact(str(error))
@@ -410,6 +411,6 @@ class SubagentTools:
         models = list(dict.fromkeys(chat.get('models_used', [])))
         result_label = 'concluído' if chat['status'] == 'reported' else 'interrompido/falhou'
         self.emit(f'Retomando coordenador · subagente {title}: {result_label} · {", ".join(models) or "modelo não informado"}')
-        if chat['status'] == 'cancelled' and not self.background:
+        if chat['status'] == 'cancelled' and not self.background and self.cancel_event.is_set():
             raise TurnCancelled('Execução interrompida pelo usuário.')
         return json.dumps(result, ensure_ascii=False)

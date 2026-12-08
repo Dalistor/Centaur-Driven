@@ -1,5 +1,28 @@
 # Changelog
 
+## Não lançado
+
+- Origem das mensagens explícita para o modelo, no estilo do Grok Build: a fala do usuário chega
+  sempre dentro de `<user_query>`, e um turno sem essa marca não é ele. Relatório ou recado de
+  subagente que chega durante um lote de ferramentas segue dentro do último resultado do lote, em
+  vez de abrir um turno "user" (o histórico salvo e a tela não mudam). Texto de subagente não
+  consegue mais abrir nem fechar `<user_query>`, `<subagent_report>` ou `<agent_message>`. Na
+  compactação, relatórios e avisos entram como `agente`/`harness`, para o resumo não atribuí-los
+  ao usuário.
+- `/help` lista comandos locais, atalhos e skills dentro do terminal, sem chamar o modelo.
+- Comandos locais unificados em `/nome`, com autocomplete e descrição; `$nome` continua aceito.
+  `/comando` digitado errado não é enviado ao modelo e recebe sugestão do mais próximo.
+- X no menu de agentes interrompe só o subagente selecionado e os que ele delegou; o coordenador é
+  avisado de que foi o usuário e não reinicia a task por conta própria.
+- Campainha do terminal ao fim do turno ou com confirmação/pergunta pendente, com a janela fora de
+  foco (`CENTAUR_BELL=always|off`).
+- Coordenador parado acorda uma vez com todos os relatórios de sucesso, em um único aviso, em vez
+  de um turno por subagente; falha, interrupção, bloqueio ou recado acordam na hora.
+- O rótulo `◆ Centaur` não some mais quando a fala transmitida vira ação: a fala que abre o turno
+  mantém o rótulo, e no meio do trabalho o texto já chega como comentário.
+- A tela continua atualizando com a janela fora de foco; o terminal confirma cada quadro antes do
+  próximo, o que preserva a proteção contra emuladores ocultos que param de consumir a saída.
+
 ## 0.10.8 — 2026-11-19
 
 - Instalação em um comando: `curl -fsSL https://raw.githubusercontent.com/Dalistor/Centaur-Driven/main/install.sh | sh`

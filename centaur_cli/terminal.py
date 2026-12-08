@@ -25,7 +25,7 @@ from .tools import TOOLS
 from .context import compact_chat, context_label, spend_label, estimate_tokens, save_compaction, save_compaction_progress, CompactionPaused
 from .speed import validate_speed, fast_supported
 from .native_usage import BalanceUnavailable
-from .completion import SkillCompletion
+from .completion import SkillCompletion, canonical, help_text, unknown_command
 from . import skill_catalog
 from .conversation import TranscriptLine, generate_title, tool_activity
 from .markdown import render as render_markdown
@@ -49,7 +49,7 @@ from .computer_access import ComputerControl
 from .composer import layout_input, attachment_span, atomic_cursor, replace_input, without_attachment_markers
 from .clipboard import clipboard_content, pasted_paths
 from .diagnostics import collect as collect_diagnostics, render as render_diagnostics
-from .keyboard import SHIFT, KEY_NEWLINE, KEY_IGNORE, KEY_FOCUS_IN, KEY_FOCUS_OUT, PastedText, KeyboardReader, keyboard_protocol
+from .keyboard import SHIFT, KEY_NEWLINE, KEY_IGNORE, KEY_FOCUS_IN, KEY_FOCUS_OUT, KEY_OUTPUT_ACK, OUTPUT_PROBE, PastedText, KeyboardReader, keyboard_protocol
 
 
 def display_lines(text, width):
@@ -71,6 +71,14 @@ def display_lines(text, width):
                 lines.append(line)
     return lines
 
+
+
+def bell_wanted(focused):
+    """Campainha ao precisar do usuário: por padrão só com a janela fora de foco (CENTAUR_BELL=always|off)."""
+    mode = os.environ.get('CENTAUR_BELL', '').strip().lower()
+    if mode in ('0', 'off', 'false', 'never'):
+        return False
+    return mode == 'always' or not focused
 
 
 class SessionEvents:
@@ -148,6 +156,7 @@ class Terminal:
         self.next_cleanup = 0
         self.events = queue.Queue()
         self.ui_events = self.events
+        self.attention = []  # Compartilhada com as cópias de sessão: motivos para chamar o usuário de volta.
         self.busy = False
         self.approval = None
         self.question = None
@@ -457,7 +466,8 @@ class Terminal:
         self.draft = ''
 
     def submit(self):
-        command = without_attachment_markers(self.draft, self.pending_attachments).strip()
+        typed = without_attachment_markers(self.draft, self.pending_attachments).strip()  # O histórico guarda o que foi digitado.
+        command = canonical(typed)
         if command.split(maxsplit=1)[0:1] in (['$diagnose'], ['/diagnose']):
             if command not in ('$diagnose', '/diagnose', '$diagnose clear', '/diagnose clear'):
                 self.notice = 'Uso: $diagnose [clear] · consulta local, inclusive durante a execução.'
@@ -468,6 +478,14 @@ class Terminal:
             self.scroll = 0
             self.notice = 'Diagnóstico local · $diagnose clear fecha · execução continua.'
             return
+        if command == '/help':
+            # Como o diagnóstico: aparece no fim da conversa, não entra no histórico e funciona durante a execução.
+            text = help_text(self.root)
+            self.diagnostic_report = None if self.diagnostic_report == text else text
+            self.draft = ''
+            self.scroll = 0
+            self.notice = 'Ajuda · /help de novo fecha · execução continua.' if self.diagnostic_report else 'Ajuda fechada.'
+            return
         if command.split(maxsplit=1)[0:1] in (['$computer'], ['/computer']):
             return self.computer_command(command)
         if command.split(maxsplit=1)[0:1] in (['$allow'], ['/allow'], ['$revoke'], ['/revoke']):
@@ -476,7 +494,7 @@ class Terminal:
             return
         if self.busy:
             return self.submit_steering(command)
-        command = without_attachment_markers(self.draft, self.pending_attachments).strip()
+        command = canonical(without_attachment_markers(self.draft, self.pending_attachments).strip())
         if command == '/quit':
             if any(state.get('busy') or state.get('agent_group') and state['agent_group'].active
                    for state in self.session_states.values()):
@@ -516,7 +534,7 @@ class Terminal:
             self.draft = ''
             self.notice = 'Chave detectada: mensagem descartada para proteger a credencial.'
             return
-        command = without_attachment_markers(self.draft, self.pending_attachments).strip()
+        command = canonical(without_attachment_markers(self.draft, self.pending_attachments).strip())
         local_name = command.split(maxsplit=1)[0] if command else ''
         if local_name in ('$attach', '/attach', '$screenshot', '/screenshot', '$screnshoot'):
             self.notice = 'Cole/arraste arquivos, use Ctrl+V para imagens ou Ctrl+S para uma captura.'
@@ -587,7 +605,7 @@ class Terminal:
                       + (' Não restaurados (sem cópia anterior): ' + ', '.join(skipped) + '.' if skipped else '')
                       + ' Comandos executados no shell não são desfeitos; releia os arquivos antes de editá-los de novo.')
             # Fica no histórico para o modelo não confiar no estado anterior dos arquivos.
-            self.chat['messages'].extend([{'role': 'user', 'content': command}, {'role': 'assistant', 'content': report}])
+            self.chat['messages'].extend([{'role': 'user', 'content': typed}, {'role': 'assistant', 'content': report}])
             self.store.save(self.chat)
             self.scroll = 0
             self.notice = f'{len(restored)} arquivo(s) restaurado(s) · /rewind novamente desfaz o turno anterior.'
@@ -602,7 +620,7 @@ class Terminal:
             if self.rename_chat(self.chat, command[len('/rename '):]):
                 self.draft = ''
             return
-        if local_name == '$config' and '\n' not in command:
+        if local_name == '/config' and '\n' not in command:
             return self.configure(command)
         if command.startswith(('/status', '$status')) and '\n' not in command:
             if command not in ('/status', '/status --ai', '$status', '$status --ai'):
@@ -610,7 +628,7 @@ class Terminal:
                 return
             if command in ('/status', '$status'):
                 self.chat['messages'].extend([
-                    {'role': 'user', 'content': command},
+                    {'role': 'user', 'content': typed},
                     {'role': 'assistant', 'content': render_status(self.root)}])
                 if self.chat['title'] == 'Novo chat' and not self.chat.get('title_custom'):
                     self.chat['title'] = 'Status das specs'
@@ -624,6 +642,9 @@ class Terminal:
             if paths:
                 self.prepare_paths(paths, replace_range=(0, len(self.draft)), snapshot=(self.draft, self.cursor))
                 return
+        if unknown_command(command):
+            self.notice = unknown_command(command)  # Um comando digitado errado não vira pedido ao modelo.
+            return
         try:
             check_support(self.client, self.chat['model'], self.pending_attachments)
             attachments = persist(self.root, self.chat['id'], self.pending_attachments) if self.pending_attachments else []
@@ -663,7 +684,7 @@ class Terminal:
             self.draft = ''
             self.open_chats('agents' if local != '/chats' else 'chats')
             return
-        if local in ('$config', '/new', '/quit', '/retry', '/rewind', '$rewind', '/rename', '$compact', '/compact',
+        if local in ('$config', '/config', '/new', '/quit', '/retry', '/rewind', '$rewind', '/rename', '$compact', '/compact',
                      '$credits', '/credits', '$attachments', '/attachments', '$detach', '/detach', '$status', '/status', '/wide'):
             self.notice = 'Aguarde a etapa atual para usar este comando; Enter envia uma mensagem ao agente.'
             return
@@ -676,6 +697,9 @@ class Terminal:
             if paths:
                 self.prepare_paths(paths, replace_range=(0, len(self.draft)), snapshot=(self.draft, self.cursor))
                 return
+        if unknown_command(command):
+            self.notice = unknown_command(command)
+            return
         try:
             check_support(self.client, self.chat['model'], self.pending_attachments)
             attachments = persist(self.root, self.chat['id'], self.pending_attachments) if self.pending_attachments else []
@@ -947,7 +971,7 @@ class Terminal:
             return
         try:
             if len(parts) > 6:
-                raise ValueError('Uso: $config <backend> [modelo] [effort] [ask|auto|never] [standard|fast]')
+                raise ValueError('Uso: /config <backend> [modelo] [effort] [ask|auto|never] [standard|fast]')
             backend = parts[1]
             model = parts[2] if len(parts) >= 3 else ''
             effort = parts[3] if len(parts) >= 4 else 'default'
@@ -1360,12 +1384,14 @@ class Terminal:
                 if self.cancel_event.is_set():
                     continue
                 self.approval = value
+                self.attention.append('approval')
                 self.rename_target = None
                 self.saved_scroll, self.scroll = self.scroll, 0
             elif kind == 'question':
                 if self.cancel_event.is_set():
                     continue
                 self.question = value
+                self.attention.append('question')
                 self.rename_target = None
                 self.saved_scroll = self.scroll
             elif kind == 'stream':
@@ -1386,11 +1412,18 @@ class Terminal:
                 self.notice = value
                 self.credits_dirty = True
                 if not self.cancel_event.is_set() and (self.inbox().snapshot() or
-                        self.agent_group and self.agent_group.receive(self.chat['id'])):
+                        self.agent_group and self.agent_group.wake_ready(self.chat['id'])):
                     self.start_work()
+                if not self.busy:
+                    self.attention.append('done')
             elif kind == 'agent_update':
                 if not self.busy and not self.cancel_event.is_set() and self.agent_group and self.agent_group.receive(self.chat['id']):
-                    self.start_work()
+                    if self.agent_group.wake_ready(self.chat['id']):
+                        self.start_work()
+                    else:
+                        # O relatório fica guardado: o coordenador acorda uma vez, com todos, ou na próxima mensagem.
+                        self.notice = (f'Relatório de subagente recebido · {self.agent_group.active} ainda em execução · '
+                                       'o coordenador recebe todos juntos · Enter com uma mensagem trata agora.')
             elif kind == 'compaction_failed':
                 chat, message = value
                 chat['compaction_error'] = message
@@ -1487,6 +1520,13 @@ class Terminal:
                     append_text(f'  ▧ {index}. {item["name"]} · {item["kind"]} · {item["size"]:,} bytes', 'muted')
                 lines.append(TranscriptLine(''))
             elif message['role'] == 'assistant' and message.get('tool_calls'):
+                if content and not working:
+                    # A fala que abre o turno foi transmitida como resposta: mantém o rótulo e a forma,
+                    # em vez de perdê-los quando a primeira ação aparece.
+                    lines.append(TranscriptLine('◆ Centaur', 'green'))
+                    append_markdown(content, 'comment')  # Mesma cor do texto: só o papel da linha é outro.
+                    lines.append(TranscriptLine(''))
+                    content = ''
                 if not working:
                     lines.append(TranscriptLine('◦ Trabalho · Ctrl+O detalhes', 'muted'))
                     working = True
@@ -1546,7 +1586,10 @@ class Terminal:
                 append_markdown(content)
                 lines.append(TranscriptLine(''))
         if chat is None and self.busy and not self.approval and not self.agent_preview:
-            if self.stream_text:
+            if self.stream_text and working:
+                # No meio do trabalho o texto transmitido é comentário, como ficará no histórico.
+                append_markdown(self.stream_text, 'comment', '  ')
+            elif self.stream_text:
                 lines.append(TranscriptLine('◆ Centaur', 'green'))
                 append_markdown(self.stream_text)
                 lines.append(TranscriptLine(''))
@@ -1816,6 +1859,15 @@ class Terminal:
             self.selected = min(max(0,len(self.chats)-1), max(0,self.selected + (-1 if key == curses.KEY_UP else 1)))
         elif key in (curses.KEY_PPAGE, curses.KEY_NPAGE) and self.agent_preview:
             self.scroll_chat(5 if key == curses.KEY_PPAGE else -5)
+        elif key in ('x', 'X') and self.browser_mode == 'agents' and (self.agent_preview or self.chats and self.chats[self.selected].get('parent_id')):
+            target = self.agent_preview or self.chats[self.selected]
+            group = self.session_states.get(self.agent_tree.principal(target)['id'], {}).get('agent_group')
+            try:
+                if not group:
+                    raise ValueError('Este subagente não roda neste processo; interrompa-o onde o coordenador está aberto.')
+                self.notice = f'Interrompendo só o subagente {group.cancel(target["id"])[:60]} · os demais continuam.'
+            except ValueError as error:
+                self.notice = 'Não interrompido: ' + str(error)
         elif self.agent_preview and key in ('\n', '\r', curses.KEY_ENTER):
             parent_id = self.agent_tree.principal(self.agent_preview)['id']
             parent = self.live_chats.get(parent_id) or next((chat for chat in self.store.list() if chat['id'] == parent_id), None)
@@ -2014,6 +2066,7 @@ class Terminal:
         keyboard = KeyboardReader()
         SHIFT.enabled = sys.stdin.isatty()
         focused = True
+        unacknowledged = False  # Fora de foco: um quadro por vez, só depois de o terminal confirmar o anterior.
         pending = None
 
         def read_soon(seconds):
@@ -2025,6 +2078,13 @@ class Terminal:
         while True:
             frame_start = time.monotonic()
             self.drain_events()
+            if self.attention:
+                self.attention.clear()
+                if bell_wanted(focused):
+                    try:
+                        curses.beep()  # Fim de turno, confirmação ou pergunta com a janela fora de foco.
+                    except curses.error:
+                        pass
             if self.login_request and not self.busy:
                 self.sign_in(screen)
             self.housekeeping()
@@ -2036,6 +2096,18 @@ class Terminal:
                 except curses.error:
                     pass
                 self.draw(screen)
+            elif not unacknowledged:
+                # Janela visível sem foco (lado a lado, outro monitor) continua atualizando. Um emulador
+                # oculto pode parar de consumir a saída: ele não responde ao pedido de estado, e nenhum
+                # outro quadro é escrito até responder, para o laço nunca bloquear numa escrita.
+                self.view.animation.pause()
+                self.draw(screen)
+                try:
+                    sys.stdout.write(OUTPUT_PROBE)
+                    sys.stdout.flush()
+                    unacknowledged = True
+                except (OSError, ValueError):
+                    pass
             else:
                 # Hidden emulators may stop consuming output. Never tie worker,
                 # inbox or heartbeat progress to writing another animation frame.
@@ -2055,8 +2127,12 @@ class Terminal:
                     key = keyboard.read(screen, timeout)
                 except curses.error:
                     continue
+            if key == KEY_OUTPUT_ACK:
+                unacknowledged = False
+                continue
             if key in (KEY_FOCUS_IN, KEY_FOCUS_OUT):
                 focused = key == KEY_FOCUS_IN
+                unacknowledged = False
                 if focused:
                     screen.clearok(True)
                 continue

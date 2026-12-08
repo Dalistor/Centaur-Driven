@@ -275,6 +275,9 @@ o cursor no rascunho multilinha; PgUp/PgDn e o mouse continuam rolando a convers
 
 | Controle | Ação |
 | --- | --- |
+| `/help` | Listar comandos locais, atalhos e skills no fim da conversa, sem chamar o modelo; funciona durante a execução e `/help` de novo fecha. |
+| `/` | Autocomplete dos comandos locais com descrição, no início da mensagem. Todo comando local atende por `/nome`; as formas `$nome` continuam aceitas. Um `/comando` digitado errado não é enviado ao modelo: o rodapé sugere o mais próximo. |
+| X no menu de agentes | Interromper só o subagente selecionado (e os que ele delegou); o coordenador e os demais continuam e recebem o aviso. Ctrl+C continua parando a árvore inteira. |
 | `Shift+←` ou `/chats` | Abrir os chats salvos da pasta, inclusive durante uma resposta. `←` e `→` editam a mensagem. |
 | `↑` / `↓` e Enter no menu | Selecionar e abrir um chat; outras sessões deste processo continuam trabalhando. |
 | N no menu / `/new` no chat | Criar outra conversa. N funciona mesmo durante uma pergunta ou aprovação de outro chat. |
@@ -282,7 +285,7 @@ o cursor no rascunho multilinha; PgUp/PgDn e o mouse continuam rolando a convers
 | Ctrl+V / colar ou arrastar caminhos | Inserir imagem ou arquivos como elementos da mensagem. Backspace/Delete remove o elemento inteiro. |
 | Delete | Excluir o chat selecionado na lista e seu histórico salvo. Chats em execução aguardam o fim do turno. |
 | Esc ou `→` | Voltar da lista para a conversa. |
-| `$` | Autocomplete das skills Centaur e comandos locais (`config`, `status`, `compact`); digite para filtrar. |
+| `$` | Autocomplete das skills Centaur (e, por compatibilidade, dos comandos locais que já completavam com `$`); digite para filtrar. |
 | `@` | Autocomplete de skills adicionais em `.centaur/skills/`. |
 | ↑ / ↓, Tab ou Enter na lista de skills | Escolher e inserir a skill; Esc fecha a lista. Enter após inserir envia a mensagem. |
 | `$config` | Selecionar backend, modelo, effort, permissões e velocidade. ↑/↓ escolhem, Enter confirma, Esc volta/cancela. Modelo, effort e velocidade preservam o chat no mesmo backend; trocar backend cria outro. |
@@ -298,6 +301,15 @@ o cursor no rascunho multilinha; PgUp/PgDn e o mouse continuam rolando a convers
 | `$diagnose` ou `/diagnose` | Consultar metadados da chamada atual, inclusive durante a execução, sem chamar o modelo. `$diagnose clear` fecha o relatório. |
 | `$status` | Mostrar a árvore local das specs, sem chamar o modelo. |
 | `$status --ai` | Analisar evidências e recomendar o que pode concluir ou rodar, somente leitura. |
+
+Com a janela fora de foco, o Centaur toca a campainha do terminal quando um turno termina ou quando há
+confirmação ou pergunta esperando. `CENTAUR_BELL=always` toca também com foco (útil em emuladores que não
+informam foco) e `CENTAUR_BELL=off` desliga.
+
+Relatórios de subagentes que chegam com o coordenador parado são entregues de uma vez: enquanto outros
+executores ainda rodam, um relatório de sucesso fica guardado e o rodapé avisa; o coordenador acorda quando
+todos terminam, ou na hora se houver falha, interrupção, bloqueio declarado ou recado. Enviar uma mensagem
+entrega o que estiver guardado junto com ela.
 | `$credits` ou `/credits` | Atualizar o indicador de créditos sem enviar mensagem ao modelo. |
 | `/credits configure` | Cadastrar a chave de saldo em entrada oculta; também disponível em `$config` → Saldo da conta. |
 | ↑ / ↓ | Recuperar prompts anteriores / avançar até o rascunho atual, inclusive vazio. Fora dessa navegação, rascunhos multilinha usam as setas para editar linhas. Listas têm prioridade. |

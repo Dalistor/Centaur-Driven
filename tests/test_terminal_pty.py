@@ -19,6 +19,8 @@ import termios
 import time
 import unittest
 
+from centaur_cli.agent_runtime import user_text
+
 
 CHILD = r'''
 import copy, curses, json, sys, os, time
@@ -153,7 +155,7 @@ class TerminalPTYTests(unittest.TestCase):
                     self.assertFalse(snapshot['requests'])
                     os.write(master, b'\r')
                     snapshot = wait_for(lambda s:not s['busy'] and len(s['requests']) == 1)
-                    self.assertEqual(snapshot['requests'][0]['messages'][-1]['content'], expected)
+                    self.assertEqual(snapshot['requests'][0]['messages'][-1]['content'], user_text(expected))
                     os.write(master, b'\x11')
                     deadline = time.monotonic() + 6
                     while process.poll() is None and time.monotonic() < deadline:
@@ -266,10 +268,18 @@ class TerminalPTYTests(unittest.TestCase):
                     (root/'release-model').touch()
                     snapshot = wait_for(lambda s: not s['busy'] and s['ticks'] >= ticks + 40, consume=False)
                     self.assertEqual(snapshot['frames'], frames)
+                    # Nenhum quadro é desenhado; a única saída é a campainha que avisa o fim do turno.
+                    self.assertTrue(select.select([master], [], [], 1)[0], 'Fim de turno fora de foco não avisou')
+                    self.assertEqual(os.read(master, 4096), b'\x07')
                     self.assertFalse(select.select([master], [], [], 0)[0], 'Hidden terminal received output')
                     self.assertEqual(snapshot['draft'], 'preserve draft')
                     self.assertEqual(snapshot['chat']['messages'][-1]['content'], 'Mensagem recebida.')
                     self.assertIn(b'\x1b[?1004h', transcript)
+                    # Um terminal visível sem foco confirma o que recebeu: a tela volta a atualizar sem esperar o foco.
+                    os.write(master, b'\x1b[0n')
+                    snapshot = wait_for(lambda s: s['frames'] > frames)
+                    self.assertEqual(snapshot['draft'], 'preserve draft')
+                    frames = snapshot['frames']
                     os.write(master, b'\x1b[I')
                     snapshot = wait_for(lambda s: s['frames'] > frames and s['width'] < 40)
                     self.assertEqual(snapshot['draft'], 'preserve draft')
@@ -329,7 +339,7 @@ class TerminalPTYTests(unittest.TestCase):
                     snapshot = wait_for(lambda s: not s['busy'] and len(s['requests']) == 2 and s['inbox'] == 0)
                     users = [m['content'] for m in snapshot['chat']['messages'] if m['role'] == 'user']
                     self.assertEqual(users[-2:], ['Original request', 'New direction\nKeep the child working'])
-                    self.assertEqual(snapshot['requests'][-1]['messages'][-1]['content'], users[-1])
+                    self.assertEqual(snapshot['requests'][-1]['messages'][-1]['content'], user_text(users[-1]))
                     os.write(master, b'\x11')
                     deadline = time.monotonic() + 3
                     while process.poll() is None and time.monotonic() < deadline:
@@ -459,7 +469,7 @@ class TerminalPTYTests(unittest.TestCase):
                     self.assertEqual(snapshot['cursor'], cursor)
                     send(b'\r')
                     snapshot = wait_for(lambda s: not s['busy'] and len(s['requests']) == 1)
-                    self.assertEqual(snapshot['requests'][0]['messages'][-1]['content'], expected)
+                    self.assertEqual(snapshot['requests'][0]['messages'][-1]['content'], user_text(expected))
                     send(b'$compact\r')
                     snapshot = wait_for(lambda s: not s['busy'] and 'compaction' in s['chat'])
                     self.assertTrue(all(not request['tools'] for request in snapshot['requests'][1:]))
