@@ -130,11 +130,26 @@ def pruning_limit(chat):
     return through if type(through) is int and 0 < through <= len(chat['messages']) else 0
 
 
+def pruned_reports(content):
+    """Relatórios de subagentes são entregues uma vez: ao omiti-los, dizer como lê-los de novo."""
+    if '"reports"' not in content:
+        return ''
+    try:
+        reports = [item for item in json.loads(content).get('reports', []) if isinstance(item, dict) and item.get('id')]
+    except (ValueError, TypeError, AttributeError):
+        return ''
+    if not reports:
+        return ''
+    return ('\n[Este resultado trazia relatórios de subagentes: '
+            + '; '.join(f'{str(item.get("title") or "")[:60]} · {item.get("status")} · agent_id {item["id"]}' for item in reports[:12])
+            + '. agent_status com o agent_id devolve o relatório em result; o campo history de cada um aponta o arquivo completo.]')
+
+
 def pruned_result(message):
     content = message.get('content')
     if message.get('role') != 'tool' or not isinstance(content, str) or len(content) <= PRUNE_MINIMUM:
         return message
-    return {**message, 'content': content[:200] + PRUNED_NOTE}
+    return {**message, 'content': content[:200] + PRUNED_NOTE + pruned_reports(content)}
 
 
 def active_messages(chat):

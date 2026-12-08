@@ -31,7 +31,7 @@ Se a spec referencia versão superada, comparar mudanças e replanejar com rastr
 
 ## Passo 2 — Delimitar autonomia e a próxima entrega
 
-Confirmar contrato aprovado, lacunas materiais resolvidas e dependências necessárias integradas no checkout. Rodar `validate-lifecycle.py`; corrigir referências ausentes/ciclos antes das tasks afetadas. Apresentar comportamento da entrega, impacto previsto, verificações e eventuais decisões humanas. Autorização já presente permite prosseguir sem confirmação repetida.
+Confirmar contrato aprovado, lacunas materiais resolvidas e dependências necessárias integradas no checkout. Rodar `validate-lifecycle.py`; corrigir referências ausentes/ciclos antes das tasks afetadas. Apresentar comportamento da entrega, impacto previsto, verificações e eventuais decisões humanas. Autorização já presente permite prosseguir sem confirmação repetida. No terminal Centaur, contrato em rascunho não é liberado por mensagem no chat: o dev aprova na tela `/contracts`, e a execução só começa com o arquivo `approved`.
 
 Replanejar detalhes técnicos dentro dos limites delegados, registrando motivo e diff do plano; não alterar critérios de aceite ou limites. Pedido adicional dentro do contrato pode virar nova task documentada; fora dele, preparar proposta de contrato pela spec e pedir somente a decisão material ainda não autorizada. Não responder a toda descoberta com recusa ou recomeço.
 
@@ -78,6 +78,13 @@ subagentes simultâneos em toda a árvore do principal, incluindo descendentes; 
 um teto fixo de etapas. Aguardar os relatórios de descendentes antes de consolidar.
 
 O resultado `reported` significa relatório entregue, **não aceite nem integração**.
+Em repositório Git, cada executor trabalha numa cópia e numa branch próprias (`centaur/…`), criadas do
+estado atual do coordenador; o relatório traz `branch`, `base`, `diffstat` e `integration: pending`, e
+nada entra na cópia do coordenador sozinho. Avalie o diff `base..branch` contra o aceite; aprovado,
+integre com `merge_agent_work` (merge de três vias na cópia de trabalho, sem commit) e rode a
+verificação do conjunto; reprovado, descarte com `action=discard` ou delegue a correção. Conflito não
+altera nada: resolva na sua cópia ou delegue de novo a partir do estado atual. Commit e push seguem a
+autorização do Passo 5.
 Confira diff, critérios e evidências antes de marcar a task. Em `failed`, leia o histórico
 e o trabalho preservado antes de reatribuir; não repita ações por falta de resposta.
 Em outros clientes, use os mecanismos de subagentes/seleção de modelos disponíveis;

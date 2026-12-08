@@ -1,6 +1,8 @@
 """Concurrent execution boundaries and root-wide limits, without model accounts."""
 import json
 from pathlib import Path
+import shutil
+import subprocess
 import tempfile
 import threading
 import time
@@ -9,6 +11,7 @@ from unittest.mock import patch
 
 from centaur_cli.agent import run_turn
 from centaur_cli.agent_runtime import AgentGroup, HARNESS_NOTE, AGENT_ASIDE, agent_data, attributed, report_payload, report_text, message_text, user_text
+from centaur_cli.context import pruned_result
 from centaur_cli.history import ChatStore
 from centaur_cli.inbox import Inbox
 from centaur_cli.interaction import TurnCancelled
@@ -180,6 +183,110 @@ class CoordinationTests(unittest.TestCase):
         # Parar a árvore inteira continua alcançando todos os executores.
         self.cancel.set()
         self.assertTrue(started['provider/two'].is_set())
+
+    def test_executor_works_in_its_own_branch_and_the_coordinator_reviews_and_merges(self):
+        if not shutil.which('git'):
+            self.skipTest('git ausente')
+        git = lambda *arguments: subprocess.run(['git', '-C', str(self.root), *arguments], check=True, capture_output=True, text=True).stdout
+        git('init', '-q', '-b', 'main')
+        git('config', 'user.email', 'dev@example.invalid')
+        git('config', 'user.name', 'Dev')
+        (self.root / '.gitignore').write_text('.centaur/\nnode_modules/\n')
+        (self.root / 'node_modules' / 'pacote').mkdir(parents=True)
+        (self.root / 'node_modules' / 'pacote' / 'index.js').write_text('dep')
+        (self.root / 'app.py').write_text('um\ndois\ntres\n')
+        git('add', '-A')
+        git('commit', '-qm', 'inicial')
+        (self.root / 'app.py').write_text('um\ndois!\ntres\n')  # Trabalho do coordenador ainda sem commit.
+        (self.root / '.centaur' / 'specs').mkdir(parents=True)
+        (self.root / '.centaur' / 'specs' / 'task.md').write_text('contrato da task')
+        seen = {}
+        class Client:
+            backend = 'openrouter'
+            def complete(inner, model, messages, definitions, **options):
+                task = next(m['content'] for m in messages if m['role'] == 'user')
+                if len(messages) > 2:
+                    seen[task] = [m['content'] for m in messages if m['role'] == 'tool']
+                    return {'role': 'assistant', 'content': 'Feito: ' + task}
+                target = 'app.py' if 'app' in task else 'novo.py'
+                return {'role': 'assistant', 'tool_calls': [
+                    call('read_file', 'spec', path='.centaur/specs/task.md'), call('read_file', 'read', path='app.py'),
+                    call('write_file', 'write', path=target, content='do executor ' + task + '\n')]}
+        tools = self.tools(Client(), background=False)
+        first = json.loads(tools.execute('delegate_task', {'title': 'Criar novo', 'task': 'novo', 'model': 'provider/one'}))
+        # O executor viu o estado atual do coordenador e a spec do projeto, e trabalhou fora da cópia dele.
+        self.assertIn('contrato da task', seen['novo'][0])
+        self.assertIn('dois!', seen['novo'][1])
+        self.assertNotIn('node_modules', git('ls-tree', '-r', '--name-only', first['branch']))
+        self.assertEqual((first['isolation'], first['integration']), ('branch', 'pending'))
+        self.assertTrue(first['branch'].startswith('centaur/' + first['id'][:8]))
+        self.assertIn('novo.py', first['diffstat'])
+        self.assertFalse((self.root / 'novo.py').exists())
+        self.assertIn(first['branch'], git('branch', '--list'))
+        self.assertFalse(list((self.root / '.centaur' / 'worktrees').glob('[0-9a-f]*')))  # A cópia some; a branch fica.
+        head = git('rev-parse', 'HEAD')
+        merged = json.loads(tools.execute('merge_agent_work', {'agent_id': first['id']}))
+        self.assertEqual((merged['status'], merged['files']), ('merged', ['novo.py']))
+        self.assertEqual((self.root / 'novo.py').read_text(), 'do executor novo\n')
+        self.assertEqual((self.root / 'app.py').read_text(), 'um\ndois!\ntres\n')
+        self.assertEqual(git('rev-parse', 'HEAD'), head)  # Integra na cópia de trabalho; commit é decisão do usuário.
+        self.assertNotIn(first['branch'], git('branch', '--list'))
+        self.assertIn('já integrado', tools.execute('merge_agent_work', {'agent_id': first['id']}))
+        # Mesma linha alterada dos dois lados: conflito não toca em nada e a branch continua disponível.
+        second = json.loads(tools.execute('delegate_task', {'title': 'Mexer app', 'task': 'app', 'model': 'provider/two'}))
+        (self.root / 'app.py').write_text('do coordenador\n')
+        conflict = json.loads(tools.execute('merge_agent_work', {'agent_id': second['id']}))
+        self.assertEqual(conflict['status'], 'conflict')
+        self.assertIn('app.py', conflict['detail'])
+        self.assertEqual((self.root / 'app.py').read_text(), 'do coordenador\n')
+        self.assertEqual(json.loads(tools.execute('merge_agent_work', {'agent_id': second['id'], 'action': 'discard'}))['status'], 'discarded')
+        self.assertNotIn('centaur/', git('branch', '--list'))
+        # Dependências instaladas do projeto já vêm ligadas na cópia e não entram no trabalho registrado.
+        from centaur_cli import worktree
+        copy = worktree.Isolation(self.root, self.root, 'd' * 32, 'Deps')
+        self.assertEqual((copy.path / 'node_modules' / 'pacote' / 'index.js').read_text(), 'dep')
+        (copy.path / 'extra.py').write_text('x\n')
+        work = copy.finish('Deps')
+        self.assertEqual(git('ls-tree', '-r', '--name-only', work['branch']).count('node_modules'), 0)
+        self.assertTrue((self.root / 'node_modules' / 'pacote' / 'index.js').exists())
+        worktree.discard(self.root, work['branch'])
+        # Só quem delegou integra; leitura não cria branch.
+        other = self.tools(Client(), parent=self.child(), background=False)
+        self.assertIn('Só o coordenador', other.execute('merge_agent_work', {'agent_id': second['id']}))
+        reader = json.loads(tools.execute('delegate_task', {'title': 'Ler', 'task': 'novo', 'model': 'provider/one', 'mode': 'explore'}))
+        self.assertNotIn('isolation', reader)
+
+    def test_reports_survive_an_interrupted_tree_and_context_pruning(self):
+        terminal = Terminal(self.root, 'provider/main', self.store, None)
+        group = terminal.agent_group = AgentGroup(self.root, terminal.chat['id'], terminal.cancel_event,
+                                                  inbox=terminal.inbox(), registry=terminal.registry)
+        def child(title):
+            chat = self.store.new('provider/worker')
+            chat.update(parent_id=terminal.chat['id'], title=title, status='running')
+            group.reserve(chat, self.store)
+            return chat['id']
+        done, stopped = child('Pronta'), child('Parada')
+        group.finish(done, {'id': done, 'title': 'Pronta', 'status': 'reported', 'report': 'achado importante. ' * 200})
+        self.assertFalse(group.wake_ready(terminal.chat['id']))  # Guardado, à espera do outro executor.
+        terminal.cancel_work()
+        group.finish(stopped, {'id': stopped, 'title': 'Parada', 'status': 'cancelled', 'report': 'interrompido'})
+        terminal.chat['messages'].append({'role': 'user', 'content': 'continue'})
+        with patch('centaur_cli.terminal.threading.Thread'):
+            terminal.start_work()
+        self.assertIsNot(terminal.agent_group, group)
+        pending = terminal.agent_group.receive(terminal.chat['id'])
+        self.assertEqual([item['result']['title'] for item in pending], ['Pronta', 'Parada'])
+        # Entregue por wait_agents e depois podado: o aviso diz como reler, e a consulta devolve o relatório.
+        tools = SubagentTools(ProjectTools(self.root, lambda _: True, approval_mode='never'), object(), terminal.chat['id'],
+                              lambda _: None, group=terminal.agent_group)
+        delivered = tools.execute('agent_status', {})
+        self.assertIn('achado importante', delivered)
+        pruned = pruned_result({'role': 'tool', 'content': delivered})['content']
+        self.assertNotIn('achado importante', pruned[200:])
+        self.assertIn('agent_id ' + done, pruned)
+        again = json.loads(tools.execute('agent_status', {'agent_id': done}))
+        self.assertIn('achado importante', again['agents'][0]['result']['report'])
+        self.assertNotIn('reports', again)  # A entrega única continua única; a releitura é explícita.
 
     def test_idle_coordinator_wakes_once_with_all_successful_reports(self):
         first, second = self.child(), self.child('master/0001 Task 02')
@@ -438,8 +545,25 @@ class CoordinationTests(unittest.TestCase):
         self.assertEqual(len(data['agents']), 6)
         self.assertEqual([item['id'] for item in data['agents']], identifiers[-6:])
         self.assertEqual(json.loads(self.group.status(identifiers[0]))['agents'][0]['id'], identifiers[0])
-        self.assertTrue(all(len(item['progress']) <= 3 and all(len(line) <= 400 for line in item['progress'])
-                            for item in data['agents']))
+        # A listagem fica no contexto a cada consulta: uma linha por agente parado; o detalhe vem com o id.
+        self.assertTrue(all(set(item) == {'id', 'title', 'status'} for item in data['agents']))
+        self.assertLess(len(self.group.status()), 1200)
+        detail = json.loads(self.group.status(identifiers[0]))['agents'][0]
+        self.assertTrue(len(detail['progress']) <= 3 and all(len(line) <= 400 for line in detail['progress']))
+        # Relatório de um executor delegado por outro agente: quem delegou recebe inteiro; o principal, só o aviso.
+        middle, leaf = self.store.new('provider/worker'), self.store.new('provider/worker')
+        middle.update(parent_id=self.chat['id'], status='running', title='meio', messages=[])
+        self.group.reserve(middle, self.store)
+        leaf.update(parent_id=middle['id'], status='reported', title='folha', messages=[])
+        self.group.reserve(leaf, self.store)
+        self.group.finish(leaf['id'], {'id': leaf['id'], 'title': 'folha', 'status': 'reported', 'parent_id': middle['id'],
+                                       'report': 'detalhe ' * 400, 'diffstat': 'x' * 900})
+        whole = self.group.mailboxes[middle['id']][-1]['message']['content']
+        short = self.group.mailboxes[self.chat['id']][-1]['message']['content']
+        self.assertGreater(len(whole), 3000)
+        self.assertLess(len(short), 1200)
+        self.assertIn(leaf['id'], short)
+        self.assertEqual(len(json.loads(self.group.status(leaf['id']))['agents'][0]['result']['report']), 3200)
 
     def test_durable_inbox_recovers_without_duplicate_delivery(self):
         inbox = self.group.inbox

@@ -423,7 +423,55 @@ class TerminalView:
             self.put(screen, row, 2, ' ' * (width - 5), style)
             self.put(screen, row, 3, line, style)
 
+    def contracts(self, screen, terminal, top, available, width):
+        from . import contracts
+        review = terminal.review
+        items = review['documents']
+        waiting = sum(item['kind'] == 'contract' and item['state'] in ('draft', 'unsealed') for item in items)
+        self.put(screen, top, 2, 'CONTRATOS, SPECS E IMPLEMENTAÇÕES', 'green')
+        self.put(screen, top + 1, 2, f'{waiting} aguardando sua aprovação · {len(items)} documentos · a aprovação só é registrada aqui',
+                 'warning' if waiting else 'muted', width - 5)
+        if not items:
+            self.put(screen, top + 3, 3, 'Nenhum contrato, spec ou implementação nesta pasta. N pede um contrato novo à IA.', 'muted', width - 6)
+            return
+        room = max(1, available - 2)
+        split = width >= 100 and not review['reading']
+        if split or not review['reading']:
+            rows, kind = [], None
+            for index, item in enumerate(items):
+                if item['kind'] != kind:
+                    kind = item['kind']
+                    rows.append((contracts.KINDS[kind], None))
+                rows.append((item, index))
+            at = next(position for position, row in enumerate(rows) if row[1] == review['selected'])
+            list_width = 40 if split else width - 5
+            for row, (item, index) in enumerate(rows[max(0, at - room + 1):][:room], top + 2):
+                if index is None:
+                    self.put(screen, row, 2, item, 'blue', list_width)
+                    continue
+                selected = index == review['selected']
+                mark = contracts.STATES.get(item['state'], item['state'])[:1] if item['kind'] == 'contract' else ' '
+                style = 'selected' if selected else 'warning' if item['state'] in ('draft', 'unsealed', 'invalid') and item['kind'] == 'contract' else 'muted'
+                self.put(screen, row, 2, ' ' * list_width, style)
+                self.put(screen, row, 2, f' {">" if selected else " "} {mark} {item["label"]} · {item["title"]}', style, list_width)
+            if not split:
+                return
+        left = 45 if split else 3
+        reader = width - left - 3
+        lines = contracts.render(items[review['selected']], reader)
+        review['scroll'] = start = min(review['scroll'], max(0, len(lines) - room))
+        for row, line in enumerate(lines[start:start + room], top + 2):
+            self.put(screen, row, left, line, getattr(line, 'style', 'text'), reader)
+            for begin, end, mark in getattr(line, 'spans', ()):
+                offset = cell_width(line[:begin])
+                if offset < reader:
+                    self.put(screen, row, left + offset, line[begin:end], mark, reader - offset)
+        if len(lines) > room:
+            self.put(screen, top + 1, max(left, width - 27), f'linhas {start + 1}–{min(len(lines), start + room)} de {len(lines)}'.rjust(24), 'blue')
+
     def browser(self, screen, terminal, top, available, width):
+        if terminal.browser_mode == 'contracts':
+            return self.contracts(screen, terminal, top, available, width)
         from .sessions import LABELS, activity_label, native_activity_label
         if terminal.agent_preview:
             agent = terminal.agent_preview
@@ -706,8 +754,11 @@ class TerminalView:
         # The composer follows the same reading column as the conversation.
         self.put(screen, composer_separator, composer_left, '─' * composer_width, 'line')
         notice = terminal.notice
-        if terminal.browser and not terminal.rename_target and not notice.startswith(('Aguarde', 'Não', 'Este', 'Esta', 'Abra', 'Erro', 'Chat', 'Chave', 'Interrompendo')):
-            notice = ('Enter abre coordenador/input · Esc lista · PgUp/PgDn lê.' if terminal.agent_preview else 'N cria chat · Tab alterna chats/agentes · Esc volta ao chat/input · limpeza após 64h.')
+        if terminal.browser and terminal.browser_mode == 'contracts':
+            if not notice.startswith(('Não', 'Aprovar', 'Contrato', 'Aprovação', 'Erro')):
+                notice = 'A aprova o contrato lido · E pede uma edição à IA · N começa um contrato pelo escopo.'
+        elif terminal.browser and not terminal.rename_target and not notice.startswith(('Aguarde', 'Não', 'Este', 'Esta', 'Abra', 'Erro', 'Chat', 'Chave', 'Interrompendo')):
+            notice = ('Enter abre coordenador/input · Esc lista · PgUp/PgDn lê.' if terminal.agent_preview else 'N cria chat · Tab alterna chats/agentes/contratos · Esc volta ao chat/input · limpeza após 64h.')
         elif terminal.question:
             notice = terminal.question.error or ('Digite abaixo e pressione Enter.' if terminal.question.custom else 'Escolha uma resposta; Esc pula a pergunta.')
         elif terminal.busy and not terminal.approval:
@@ -780,9 +831,11 @@ class TerminalView:
         self.put(screen, height - 2, footer_left, context, calm.get(context_style, context_style), context_width)
         self.put(screen, height - 2, footer_left + footer_width - cell_width(credits), credits, calm.get(credit_style, credit_style))
         hints = ('Enter salvar · Esc cancelar · Ctrl+U limpar' if terminal.rename_target else
+                 '↑↓ PgUp/PgDn ler · A aprovar · E pedir edição · Esc lista' if terminal.browser and terminal.browser_mode == 'contracts' and terminal.review['reading'] else
+                 '↑↓ escolher · Enter ler · PgUp/PgDn rolar · A aprovar · E pedir edição · N novo · Tab chats · Esc voltar' if terminal.browser and terminal.browser_mode == 'contracts' else
                  'Enter coordenador · X interromper · Esc lista · PgUp/PgDn ler subagente' if terminal.agent_preview and terminal.browser else
-                 '↑↓ escolher · Enter abrir · X interromper subagente · Tab chats/agentes · Esc voltar' if terminal.browser and terminal.browser_mode == 'agents' else
-                 '↑↓ escolher · Enter abrir · N novo chat · Tab chats/agentes · Esc voltar' if terminal.browser else
+                 '↑↓ escolher · Enter abrir · X interromper subagente · Tab contratos · Esc voltar' if terminal.browser and terminal.browser_mode == 'agents' else
+                 '↑↓ escolher · Enter abrir · N novo chat · Tab agentes/contratos · Esc voltar' if terminal.browser else
                  'Aguarde a validação…' if terminal.settings and terminal.settings.pending else
                  '↑↓/Tab escolher · Enter responder · Esc pular · PgUp/PgDn ler' if terminal.question else
                  '↑↓ escolher · Enter abrir/salvar · Esc voltar/cancelar' if terminal.settings else

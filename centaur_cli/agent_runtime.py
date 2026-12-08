@@ -22,7 +22,8 @@ def definition(name, description, properties, required=()):
 
 
 AGENT_TOOLS = [
-    definition('agent_status', 'Consultar a árvore deste principal, fase atual e últimos comentários/ações públicos. Não retorna raciocínio privado.',
+    definition('agent_status', 'Consultar a árvore deste principal, fase atual e últimos comentários/ações públicos. Não retorna raciocínio privado. '
+               'Com agent_id de um executor já parado, devolve também o relatório dele em result, quantas vezes for preciso.',
                {'agent_id': {'type': 'string', 'description': 'ID completo; vazio consulta todos'}}),
     definition('send_agent_message', 'Enviar orientação a um agente em execução desta árvore. Entrega após a etapa atual, sem cancelar tarefas nem ampliar permissões.',
                {'agent_id': {'type': 'string'}, 'message': {'type': 'string', 'maxLength': 4000}}, ('agent_id', 'message')),
@@ -172,6 +173,24 @@ class AgentGroup:
                                         'cancel': ScopedCancel(self.scope(chat.get('parent_id')))}
             self.mailboxes[chat['id']] = deque()
 
+    def adopt(self, previous):
+        """Continua de onde uma árvore interrompida parou: nada entregue pela metade se perde.
+
+        Relatórios que ainda esperavam o coordenador seguem para a nova árvore, e os executores já
+        parados continuam consultáveis por agent_status.
+        """
+        if previous is None or previous is self or previous.principal_id != self.principal_id:
+            return
+        with previous.lock:
+            entries = {identifier: entry for identifier, entry in previous.entries.items() if not entry['active']}
+            pending = list(previous.mailboxes.get(previous.principal_id, ()))
+            previous.mailboxes[previous.principal_id] = deque()
+        with self.lock:
+            for identifier, entry in entries.items():
+                self.entries.setdefault(identifier, entry)
+            self.mailboxes[self.principal_id].extend(pending)
+            self.changed.notify_all()
+
     def scope(self, agent_id):
         """O evento de cancelamento que este agente observa; o principal usa o da árvore."""
         with self.lock:
@@ -274,13 +293,24 @@ class AgentGroup:
             if not publish:
                 self.changed.notify_all()
                 return
-            report = report_text(result)
-            # Report to the immediate coordinator and also the root, if distinct.
-            for recipient in dict.fromkeys((entry['chat']['parent_id'], self.principal_id)):
+            parent = entry['chat']['parent_id']
+            # Quem delegou recebe o relatório inteiro. O principal, quando não é ele, recebe só o aviso: o
+            # coordenador intermediário consolida, e o relatório completo custaria contexto duas vezes.
+            brief = {key: result[key] for key in ('id', 'title', 'status', 'parent_id', 'principal_id') if key in result}
+            body = str(result.get('report') or '')
+            brief['report'] = body[:300] + ('…' if len(body) > 300 else '')
+            blockers = (result.get('structured') or {}).get('blockers') if isinstance(result.get('structured'), dict) else None
+            if blockers:
+                brief['structured'] = {'blockers': blockers}
+            brief['note'] = ('Executor delegado por outro agente (parent_id), que recebeu o relatório inteiro e vai consolidar. '
+                             'agent_status com este id devolve o relatório completo, se precisar.')
+            for recipient in dict.fromkeys((parent, self.principal_id)):
                 if recipient in self.mailboxes:
                     # Completion cannot disappear behind a full communication inbox.
                     mailbox = self.mailboxes[recipient]
-                    mailbox.append({'id': uuid4().hex, 'result': result,
+                    delivered = result if recipient == parent else brief
+                    report = report_text(delivered)
+                    mailbox.append({'id': uuid4().hex, 'result': delivered,
                                     'message': {'role': 'user', 'content': report,
                                                 'agent_source': agent_id, 'agent_kind': 'report'}})
             self.changed.notify_all()
@@ -308,6 +338,20 @@ class AgentGroup:
                             progress.append(item['content'][:800])
                         progress.extend(tool_activity(call, results.get(call['id'])) for call in item.get('tool_calls', []))
                 runtime = read_record(self.root, chat['id']) or {}
+                if not agent_id:
+                    # A listagem é chamada muitas vezes e fica no contexto: uma linha por agente; o detalhe vem com agent_id.
+                    record = {'id': chat['id'], 'title': chat['title'][:80], 'status': chat['status']}
+                    if chat['parent_id'] != self.principal_id:
+                        record['parent_id'] = chat['parent_id']
+                    if entry['active']:
+                        record.update(model=chat['model'], phase=runtime.get('phase', ''),
+                                      phase_seconds=max(0, int(time.time() - runtime['phase_started']))
+                                          if type(runtime.get('phase_started')) in (int, float) else None,
+                                      progress=[line[:160] for line in progress[-1:]])
+                        if type(runtime.get('native_last_output')) in (int, float):
+                            record['silence_seconds'] = max(0, int(time.time() - runtime['native_last_output']))
+                    records.append(record)
+                    continue
                 records.append({'id': chat['id'], 'parent_id': chat['parent_id'], 'principal_id': self.principal_id,
                                 'title': chat['title'][:160], 'model': chat['model'], 'status': chat['status'],
                                 'models_used': list(dict.fromkeys(chat.get('models_used', []))),
@@ -319,8 +363,12 @@ class AgentGroup:
                                 'silence_seconds': max(0, int(time.time() - runtime['native_last_output']))
                                     if type(runtime.get('native_last_output')) in (int, float) else None,
                                 'progress': [line[:400] for line in progress[-3:]], 'history': str(entry['store'].directory / (chat['id'] + '.json'))})
+                if agent_id and isinstance(entry.get('result'), dict):
+                    # Consulta a um executor já parado devolve o relatório de novo: a primeira entrega pode ter saído do contexto.
+                    records[-1]['result'] = entry['result']
+            listing = {} if agent_id else {'note': 'Resumo. agent_status com agent_id traz progresso, histórico e relatório de um agente.'}
             return json.dumps({'principal_id': self.principal_id, 'active': self.active, 'limit': MAX_AGENTS,
-                               'total_agents': len(self.entries), 'agents': records}, ensure_ascii=False)
+                               'total_agents': len(self.entries), 'agents': records, **listing}, ensure_ascii=False)
 
     def wait(self, agent_id, seconds):
         if type(seconds) is not int or not 1 <= seconds <= MAX_WAIT:

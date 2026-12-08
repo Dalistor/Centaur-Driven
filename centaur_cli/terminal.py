@@ -27,6 +27,7 @@ from .speed import validate_speed, fast_supported
 from .native_usage import BalanceUnavailable
 from .completion import SkillCompletion, canonical, help_text, unknown_command
 from . import skill_catalog
+from . import contracts
 from .conversation import TranscriptLine, generate_title, tool_activity
 from .markdown import render as render_markdown
 from .tools import ProjectTools
@@ -140,6 +141,8 @@ class Terminal:
         self.registry = SessionRegistry(root)
         self.computer_control = ComputerControl(root, self.chat["id"])
         self.browser_mode = 'chats'
+        # Tela de contratos: documentos listados, seleção, rolagem da leitura e aprovação aguardando confirmação.
+        self.review = {'documents': [], 'selected': 0, 'scroll': 0, 'reading': False, 'confirm': False}
         self.agent_preview = None
         self.active_agents = []
         self.agent_tree = AgentTree([self.chat])
@@ -478,6 +481,10 @@ class Terminal:
             self.scroll = 0
             self.notice = 'Diagnóstico local · $diagnose clear fecha · execução continua.'
             return
+        if command == '/contracts':
+            self.draft = ''
+            self.open_chats('contracts')
+            return
         if command == '/help':
             # Como o diagnóstico: aparece no fim da conversa, não entra no histórico e funciona durante a execução.
             text = help_text(self.root)
@@ -680,9 +687,9 @@ class Terminal:
         if local in ('$attach', '/attach', '$screenshot', '/screenshot', '$screnshoot'):
             self.notice = 'Cole/arraste arquivos, use Ctrl+V para imagens ou Ctrl+S para uma captura.'
             return
-        if local in ('$agents', '/agents', '/chats'):
+        if local in ('$agents', '/agents', '/chats', '/contracts'):
             self.draft = ''
-            self.open_chats('agents' if local != '/chats' else 'chats')
+            self.open_chats({'/chats': 'chats', '/contracts': 'contracts'}.get(local, 'agents'))
             return
         if local in ('$config', '/config', '/new', '/quit', '/retry', '/rewind', '$rewind', '/rename', '$compact', '/compact',
                      '$credits', '/credits', '$attachments', '/attachments', '$detach', '/detach', '$status', '/status', '/wide'):
@@ -725,11 +732,13 @@ class Terminal:
             self.notice = 'Aguarde os executores interrompidos terminarem antes de retomar.'
             return
         if not self.agent_group or self.agent_group.cancel_event.is_set():
+            previous = self.agent_group
             self.cancel_event = threading.Event()
             self.agent_group = AgentGroup(self.root, self.chat['id'], self.cancel_event,
                                           inbox=self.inbox(), registry=self.registry,
                                           notify=lambda chat_id=self.chat['id'], events=self.ui_events:
                                               events.put(('session', (chat_id, 'agent_update', None))))
+            self.agent_group.adopt(previous)  # Relatórios que esperavam o coordenador não se perdem com o Ctrl+C.
         self.busy = True
         self.registry.set(self.chat['id'], 'running')
         self.busy_started = time.monotonic()
@@ -1416,6 +1425,12 @@ class Terminal:
                     self.start_work()
                 if not self.busy:
                     self.attention.append('done')
+                    try:
+                        awaiting = 0 if str(value).startswith('Erro') else contracts.pending(self.root)
+                    except (OSError, ValueError):
+                        awaiting = 0
+                    if awaiting:
+                        self.notice = f'{awaiting} contrato(s) aguardando sua aprovação · /contracts abre a leitura.'
             elif kind == 'agent_update':
                 if not self.busy and not self.cancel_event.is_set() and self.agent_group and self.agent_group.receive(self.chat['id']):
                     if self.agent_group.wake_ready(self.chat['id']):
@@ -1769,6 +1784,8 @@ class Terminal:
             delta = 1 if state & wheel_down else -1
             if in_panel:
                 self.agent_panel_scroll = max(0, self.agent_panel_scroll + delta)
+            elif self.browser and self.browser_mode == 'contracts':
+                self.review['scroll'] = max(0, self.review['scroll'] + 3 * delta)
             elif self.browser and not self.agent_preview:
                 self.selected = min(max(0, len(self.chats) - 1), max(0, self.selected + delta))
             else:
@@ -1821,6 +1838,14 @@ class Terminal:
             self.question.cursor = cursor
 
     def refresh_browser(self):
+        if self.browser_mode == 'contracts':
+            review = self.review
+            chosen = review['documents'][review['selected']]['relative'] if review['documents'] else None
+            review['documents'] = contracts.documents(self.root)
+            review['selected'] = next((index for index, item in enumerate(review['documents']) if item['relative'] == chosen),
+                                      min(review['selected'], max(0, len(review['documents']) - 1)))
+            self.browser_refreshed = time.monotonic()
+            return
         selected_id = self.chats[self.selected]['id'] if self.chats and self.selected < len(self.chats) else None
         self.chats = self.store.list()
         if self.browser_mode == 'agents':
@@ -1837,15 +1862,80 @@ class Terminal:
         self.browser_mode = mode
         self.agent_preview = None
         self.selected = 0
+        self.review.update(selected=0, scroll=0, reading=False, confirm=False)
         self.housekeeping()
         self.chats = []
         self.refresh_browser()
 
+    def compose(self, text, cursor=None):
+        """Fecha a tela e deixa um pedido começado no campo de mensagem, para o dev completar e enviar."""
+        self.browser = False
+        self.computer_control.focus(self.chat['id'])
+        self.draft, self.cursor = text, len(text) if cursor is None else cursor
+
+    def handle_contracts(self, key):
+        review = self.review
+        items = review['documents']
+        chosen = items[review['selected']] if items else None
+        confirming, review['confirm'] = review['confirm'], False
+        if confirming and key in ('y', 'Y', 's', 'S') and chosen:
+            try:
+                data = contracts.approve(self.root, chosen)
+            except (OSError, ValueError) as error:
+                self.notice = 'Não aprovado: ' + str(error)
+                return
+            self.refresh_browser()
+            self.notice = f'Contrato {data["id"]} v{data["version"]} aprovado por {data["approval"]["by"]}.'
+            if not self.draft:
+                # A IA só sabe da aprovação quando o dev disser: a mensagem fica pronta no campo, sem ser enviada.
+                self.draft = f'Aprovei o contrato {data["id"]} v{data["version"]} na tela /contracts; pode seguir com ele.'
+                self.cursor = len(self.draft)
+        elif confirming:
+            self.notice = 'Aprovação cancelada.'
+        elif key == '\t':
+            self.browser_mode = 'chats'
+            self.selected = 0
+            self.refresh_browser()
+        elif key == '\x1b' or key == curses.KEY_LEFT and review['reading']:
+            if review['reading']:
+                review['reading'] = False
+            else:
+                self.browser = False
+                self.computer_control.focus(self.chat['id'])
+        elif key in (curses.KEY_UP, curses.KEY_DOWN):
+            if review['reading']:
+                review['scroll'] = max(0, review['scroll'] + (-1 if key == curses.KEY_UP else 1))
+            else:
+                review['selected'] = min(max(0, len(items) - 1), max(0, review['selected'] + (-1 if key == curses.KEY_UP else 1)))
+                review['scroll'] = 0
+        elif key in (curses.KEY_PPAGE, curses.KEY_NPAGE):
+            review['scroll'] = max(0, review['scroll'] + (-10 if key == curses.KEY_PPAGE else 10))
+        elif key in ('\n', '\r', curses.KEY_ENTER, curses.KEY_RIGHT) and chosen:
+            review['reading'] = True
+        elif key in ('n', 'N'):
+            self.compose(contracts.NEW_REQUEST + contracts.NEW_FIELDS, len(contracts.NEW_REQUEST))
+            self.notice = 'Preencha o escopo e envie: a IA escreve o contrato dentro dele, em rascunho.'
+        elif key in ('e', 'E') and chosen:
+            self.compose(contracts.edit_request(chosen))
+            self.notice = 'Diga o que mudar e envie · versão aprovada não é editada: a IA cria a próxima, em rascunho.'
+        elif key in ('a', 'A') and chosen:
+            if chosen['kind'] != 'contract':
+                self.notice = 'Não se aprova por aqui: só contratos têm aprovação.'
+            elif chosen['state'] not in ('draft', 'unsealed'):
+                self.notice = 'Não há o que aprovar: ' + contracts.STATES.get(chosen['state'], chosen['state']).lstrip('✓○! ') + '.'
+            elif (chosen['data'] or {}).get('decisions'):
+                self.notice = f'Não aprovado: {len(chosen["data"]["decisions"])} decisão(ões) aberta(s); E pede à IA para resolver.'
+            else:
+                review['confirm'] = True
+                self.notice = f'Aprovar {chosen["label"]} · {chosen["title"][:40]}? y confirma · outra tecla cancela.'
+
     def handle_browser(self, key):
+        if self.browser_mode == 'contracts':
+            return self.handle_contracts(key)
         if key in ('n', 'N', '\x0e') and not self.agent_preview:
             self.create_chat_from_menu()
         elif key == '\t':
-            self.browser_mode = 'agents' if self.browser_mode == 'chats' else 'chats'
+            self.browser_mode = {'chats': 'agents', 'agents': 'contracts'}[self.browser_mode]
             self.agent_preview = None
             self.selected = 0
             self.refresh_browser()

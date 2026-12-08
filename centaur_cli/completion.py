@@ -13,6 +13,7 @@ COMMANDS = {
     'new': ('', 'Abrir um chat novo'),
     'chats': ('', 'Listar e retomar chats (Shift+←)'),
     'agents': ('', 'Ver chats e subagentes; X interrompe o subagente selecionado'),
+    'contracts': ('', 'Ler contratos, specs e implementações; aprovar e pedir edição'),
     'rename': ('[título]', 'Renomear o chat atual'),
     'retry': ('', 'Retomar o turno que falhou ou foi pausado'),
     'rewind': ('', 'Desfazer as alterações de arquivo do último turno'),

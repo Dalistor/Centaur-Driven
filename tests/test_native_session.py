@@ -39,7 +39,11 @@ names = [tool['name'] for tool in rpc('tools/list', {})['tools']]
 def emit(value):
     sys.stdout.write(json.dumps(value) + '\n'); sys.stdout.flush()
 def assistant(blocks):
-    emit({'type': 'assistant', 'message': {'content': blocks, 'usage': {'input_tokens': 5, 'cache_read_input_tokens': 100 * received, 'cache_creation_input_tokens': 0}}})
+    emitted[0] += 1
+    usage = {'input_tokens': 5, 'cache_read_input_tokens': 100 * received, 'cache_creation_input_tokens': 0, 'output_tokens': 3}
+    # Como o CLI real: a mesma mensagem sai em mais de um evento, com o mesmo id e o mesmo uso.
+    for content in (blocks, []):
+        emit({'type': 'assistant', 'message': {'id': 'msg%d' % emitted[0], 'content': content, 'usage': usage}})
 class Interrupted(Exception):
     pass
 def call(name, arguments):
@@ -55,7 +59,7 @@ def final(text):
     emit({'type': 'result', 'subtype': 'success', 'is_error': False, 'result': text, 'usage': {'input_tokens': 5, 'output_tokens': 7},
           'modelUsage': {'claude-fixture-9': {'contextWindow': 123000, 'maxOutputTokens': 4000}}})
 emit({'type': 'system', 'subtype': 'init', 'tools': names, 'model': 'claude-fixture-9'})
-received, inbox, interrupted, deaf = 0, queue.Queue(), threading.Event(), [False]
+received, inbox, interrupted, deaf, emitted = 0, queue.Queue(), threading.Event(), [False], [0]
 def listen():
     for line in sys.stdin:
         message = json.loads(line)
@@ -152,6 +156,9 @@ class NativeSessionTests(unittest.TestCase):
         self.assertEqual(len({entry['pid'] for entry in log}), 1)
         self.assertTrue(log[0]['system'].startswith('Você é Centaur'))
         self.assertEqual(self.chat['context_usage']['provider_count'], True)
+        # Cada etapa conta uma vez (três no primeiro turno, uma no segundo), não só a que encerra o turno do CLI.
+        spend = self.chat['spend']
+        self.assertEqual((spend['requests'], spend['input'], spend['cached'], spend['output']), (4, 625, 600, 15))  # Cinco mensagens do provedor em quatro etapas.
         # O CLI disse qual modelo atendeu o alias e sua janela: o chat e o seletor passam a saber.
         self.assertEqual(self.chat['models_used'][-1], 'claude-fixture-9')
         self.assertEqual((self.client.context_windows['fixture'], self.client.context_windows['claude-fixture-9']), (123000, 123000))
@@ -183,8 +190,13 @@ class NativeSessionTests(unittest.TestCase):
         self.assertEqual(len(native_session.SESSIONS), 1)  # Sessão que não corresponde fica intacta.
         text, seen = native_session.summarize(self.client, 'dono', conversation, 'RESUMA', timeout=10)
         self.assertEqual(seen, 2)  # O resultado pendente não foi visto: fica na parte recente, na íntegra.
-        self.assertTrue(text.startswith('2|eco:As últimas chamadas'))
-        self.assertIn('RESUMA', self.received()[-1]['text'])
+        self.assertTrue(text.startswith('2|eco:O harness suspendeu'))
+        asked = self.received()[-1]['text']
+        self.assertIn('RESUMA', asked)
+        # O CLI grava "STOP… wait for the user" ao ser interrompido: o pedido diz que isso não veio do usuário.
+        self.assertIn('o usuário não interrompeu nada', asked)
+        self.assertIn('wait for the user', asked)
+        self.assertIn('não registre interrupção', asked)
         self.assertFalse((self.root / 'b.txt').exists())
         self.assertEqual(native_session.SESSIONS, [])
 
@@ -254,7 +266,7 @@ class NativeSessionTests(unittest.TestCase):
         self.assertEqual(self.turn('e responda', tools)[:6], '2|eco:')
         log = self.received()
         self.assertEqual(len({entry['pid'] for entry in log}), 1)
-        self.assertIn('interrompido pelo usuário', log[1]['blocks'][0])
+        self.assertIn('interrompido pelo harness para entregar a mensagem', log[1]['blocks'][0])
         self.assertIn('read_file:\n1\talfa', log[1]['blocks'][0])
         self.assertEqual(log[1]['blocks'][1:], ['pare', 'e responda'])
         self.assertFalse((self.root / 'b.txt').exists())
