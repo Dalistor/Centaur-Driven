@@ -214,8 +214,10 @@ def change_preview(relative, before, after):
 class ProjectTools:
     parallel_safe = PARALLEL_SAFE
 
-    def __init__(self, root, approve, api_key=None, protected_keys=(), *, approval_mode='ask', ask_user=None, cancel_event=None, computer=None):
+    def __init__(self, root, approve, api_key=None, protected_keys=(), *, approval_mode='ask', ask_user=None, cancel_event=None, computer=None, project=None):
         self.root = Path(root).resolve()
+        # Onde vivem liberações, hooks e skills do projeto; difere de root na cópia de trabalho de um executor.
+        self.project = Path(project).resolve() if project else self.root
         self.approve = approve
         self.api_key = api_key
         self.protected_keys = tuple(key for key in (api_key, *protected_keys) if key)
@@ -235,7 +237,7 @@ class ProjectTools:
         self.definitions = getattr(type(self), 'definitions', [*TOOLS, *([ASK_USER] if ask_user else []), *(COMPUTER_TOOLS if computer else [])])
         # Chamado com o caminho antes de cada gravação (checkpoints para /rewind).
         self.before_change = None
-        self.hooks, self.hook_error = load_hooks(self.root)
+        self.hooks, self.hook_error = load_hooks(self.project)
 
     def check_cancelled(self):
         if self.cancel_event and self.cancel_event.is_set():
@@ -382,7 +384,7 @@ class ProjectTools:
             return (f'Plano · {done}/{len(steps)} concluídas\n'
                     + '\n'.join(f'{PLAN_MARKS[item["status"]]} {" ".join(item["step"].split())[:200]}' for item in steps))
         if name == 'read_skill':
-            return skill_catalog.read(arguments['path'], arguments['start_line'], self.root)
+            return skill_catalog.read(arguments['path'], arguments['start_line'], self.project)
         if name == 'run_command':
             return self.run_command(arguments)
         if name == 'command_output':
@@ -497,6 +499,8 @@ class ProjectTools:
                 any(matches(relative.as_posix()) for matches in layer) for layer in self.owned):
             raise ValueError(f'{relative} está fora dos arquivos de posse desta task; outro agente pode estar '
                              'trabalhando nele. Relate a necessidade ao coordenador em vez de alterar.')
+        from .contracts import guard
+        guard(relative, before, content)
         state = self.file_state(path) if whole and path.is_file() else None
         if state and state[1]:
             # Regravar por cima do que não se viu apaga trabalho do usuário ou de outro agente.
@@ -733,7 +737,7 @@ class ProjectTools:
         automatic = self.approval_mode == 'never' or query is not None
         if not automatic:
             # Comandos que o usuário liberou explicitamente nesta pasta ($allow), inclusive os arriscados.
-            automatic = grants.allowed(command, grants.load_rules(self.root)[0])
+            automatic = grants.allowed(command, grants.load_rules(self.project)[0])
         label = 'Executar em segundo plano' if background else 'Executar'
         boxed = None
         if not automatic and self.approval_mode == 'auto' and not outside:
@@ -748,7 +752,7 @@ class ProjectTools:
             if answer in ('always', 'family'):
                 try:
                     for rule in family if answer == 'family' else remember:
-                        grants.grant(self.root, rule)
+                        grants.grant(self.project, rule)
                 except (ValueError, OSError):
                     pass  # A execução desta vez foi aprovada; a regra só não ficou gravada.
         self.check_cancelled()

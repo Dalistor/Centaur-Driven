@@ -76,6 +76,23 @@ class ConversationTests(unittest.TestCase):
             {'role': 'assistant', 'content': '```python\n  print("✓ Leu arquivo")\n```'}]
         lines = terminal.lines(28)
         self.assertEqual(next(line for line in lines if 'Comentário que' in line).style, 'comment')
+        # A fala que abre o turno mantém o rótulo com que foi transmitida, antes do bloco de trabalho.
+        opening = next(index for index, line in enumerate(lines) if 'Comentário que' in line)
+        self.assertEqual((str(lines[opening - 1]), lines[opening - 1].style), ('◆ Centaur', 'green'))
+        self.assertLess(opening, next(index for index, line in enumerate(lines) if str(line).startswith('◦ Trabalho')))
+        terminal.busy, terminal.stream_text = True, 'Texto ainda chegando'
+        streaming = terminal.lines(28)
+        arriving = next(index for index, line in enumerate(streaming) if 'ainda chegando' in line)
+        self.assertEqual(str(streaming[arriving - 1]), '◆ Centaur')  # Depois de uma resposta final, abre novo rótulo…
+        terminal.chat['messages'].pop()
+        streaming = terminal.lines(28)
+        arriving = next(index for index, line in enumerate(streaming) if 'ainda chegando' in line)
+        # …mas no meio do trabalho o texto chega como comentário e continua assim quando a ação aparece.
+        self.assertEqual((streaming[arriving].style, str(streaming[arriving]).startswith('  ')), ('comment', True))
+        self.assertNotIn('◆ Centaur', [str(line) for line in streaming[arriving - 2:arriving]])
+        terminal.busy, terminal.stream_text = False, ''
+        terminal.chat['messages'].append({'role': 'assistant', 'content': '```python\n  print("✓ Leu arquivo")\n```'})
+        lines = terminal.lines(28)
         self.assertEqual(next(line for line in lines if 'público da IA' in line).style, 'comment')
         self.assertTrue(all(line.style == 'user' for line in lines if line.startswith('› ')))
         # Ações ocupam uma linha: marcador colorido, rótulo legível e detalhe discreto, cortado com reticências.

@@ -1,5 +1,50 @@
 # Changelog
 
+## Não lançado
+
+- Origem das mensagens explícita para o modelo, no estilo do Grok Build: a fala do usuário chega
+  sempre dentro de `<user_query>`, e um turno sem essa marca não é ele. Relatório ou recado de
+  subagente que chega durante um lote de ferramentas segue dentro do último resultado do lote, em
+  vez de abrir um turno "user" (o histórico salvo e a tela não mudam). Texto de subagente não
+  consegue mais abrir nem fechar `<user_query>`, `<subagent_report>` ou `<agent_message>`. Na
+  compactação, relatórios e avisos entram como `agente`/`harness`, para o resumo não atribuí-los
+  ao usuário.
+- `/help` lista comandos locais, atalhos e skills dentro do terminal, sem chamar o modelo.
+- Comandos locais unificados em `/nome`, com autocomplete e descrição; `$nome` continua aceito.
+  `/comando` digitado errado não é enviado ao modelo e recebe sugestão do mais próximo.
+- X no menu de agentes interrompe só o subagente selecionado e os que ele delegou; o coordenador é
+  avisado de que foi o usuário e não reinicia a task por conta própria.
+- Campainha do terminal ao fim do turno ou com confirmação/pergunta pendente, com a janela fora de
+  foco (`CENTAUR_BELL=always|off`).
+- Coordenador parado acorda uma vez com todos os relatórios de sucesso, em um único aviso, em vez
+  de um turno por subagente; falha, interrupção, bloqueio ou recado acordam na hora.
+- O rótulo `◆ Centaur` não some mais quando a fala transmitida vira ação: a fala que abre o turno
+  mantém o rótulo, e no meio do trabalho o texto já chega como comentário.
+- Tela `/contracts`: contratos, specs e implementações formatados para leitura, com o que mudou desde a
+  versão anterior. A aprovação de contrato passa a ser registrada só ali, pelo dev (`A`), com o hash
+  do conteúdo aprovado; o agente não consegue mais gravar `approved` nem alterar versão aprovada.
+  `E` pede uma edição à IA e `N` começa um contrato pelo escopo.
+- Compactar o contexto no meio de uma chamada não faz mais o agente parar "a pedido do usuário": o aviso
+  automático que o CLI do Claude grava ao ser interrompido é identificado como tal no pedido de resumo
+  e na entrega de orientações.
+- Menos consumo com vários subagentes no backend Claude: a conversa nativa de um executor é encerrada
+  quando ele termina, o limite de conversas simultâneas sobe de 8 para 16 e, se faltar vaga, sai primeiro
+  a que não está no meio de um turno. A cópia de trabalho do executor já vem com `node_modules`/`.venv`
+  do projeto ligados.
+- `wait_agents` e `agent_status` sem id devolvem uma linha por agente (antes, até 19 mil caracteres por
+  consulta); o detalhe vem com o `agent_id`. Relatório de executor delegado por outro agente chega inteiro
+  só a quem delegou; o principal recebe um aviso curto.
+- O contador de gasto no backend Claude conta cada etapa (antes, só a que encerrava o turno do CLI; turnos
+  interrompidos e etapas com ferramenta ficavam de fora).
+- Subagentes que alteram arquivos trabalham numa cópia e numa branch próprias (`centaur/…`), criadas
+  do estado atual do coordenador. Ele revisa o diff e integra com `merge_agent_work` (merge de três
+  vias na cópia de trabalho, sem commit); conflito não altera nada e `action=discard` descarta.
+- Relatórios que esperavam o coordenador sobrevivem a um Ctrl+C na árvore, e `agent_status` com o
+  `agent_id` devolve de novo o relatório de um executor parado; resultado podado do contexto diz
+  como relê-lo.
+- A tela continua atualizando com a janela fora de foco; o terminal confirma cada quadro antes do
+  próximo, o que preserva a proteção contra emuladores ocultos que param de consumir a saída.
+
 ## 0.10.8 — 2026-11-19
 
 - Instalação em um comando: `curl -fsSL https://raw.githubusercontent.com/Dalistor/Centaur-Driven/main/install.sh | sh`

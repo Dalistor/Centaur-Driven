@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from centaur_cli.agent import project_prompt, run_turn
-from centaur_cli.context import active_messages, compact_chat, context_label, estimate_tokens, record_context, auto_compaction_needed, save_compaction_progress, save_compaction, CompactionPaused
+from centaur_cli.context import active_messages, model_view, compact_chat, context_label, estimate_tokens, record_context, auto_compaction_needed, save_compaction_progress, save_compaction, CompactionPaused
 from centaur_cli.history import ChatStore
 from centaur_cli.interaction import TurnCancelled, RequestTimeout
 from centaur_cli.native_client import NativeClient, codex_usage, claude_context_usage
@@ -315,7 +315,7 @@ class ContextTests(unittest.TestCase):
                                                       {'prompt_tokens': 1200, 'completion_tokens': 20})
         run_turn(self.chat, self.client, ProjectTools(self.root, lambda _: True), self.store, lambda: None)
         sent = self.client.complete.call_args.args[1]
-        self.assertEqual(sent[1:], active_messages({**self.chat, 'messages': before}))
+        self.assertEqual(sent[1:], model_view({**self.chat, 'messages': before}, self.client))
         self.assertFalse((self.root / 'duplicate').exists())
         self.assertEqual(self.chat['messages'][:-1], before)
         self.assertEqual(self.chat['context_usage']['used'], 1220)

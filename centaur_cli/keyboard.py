@@ -10,6 +10,8 @@ import time
 
 KEY_NEWLINE, KEY_IGNORE, KEY_PASTE_START = 0x110000, 0x110001, 0x110002
 KEY_FOCUS_IN, KEY_FOCUS_OUT = 0x110003, 0x110004
+KEY_OUTPUT_ACK = 0x110005  # Resposta do terminal ao pedido de estado: ele consumiu tudo o que foi escrito antes.
+OUTPUT_PROBE = '\x1b[5n'
 
 
 @dataclass(frozen=True)
@@ -95,6 +97,8 @@ SHIFT = ShiftProbe()
 def decode_sequence(sequence):
     if sequence in ('[I', '[O'):
         return KEY_FOCUS_IN if sequence == '[I' else KEY_FOCUS_OUT
+    if sequence == '[0n':
+        return KEY_OUTPUT_ACK
     if re.fullmatch(r'(?:\[|O)[ABCDHF]', sequence):
         return {'A': curses.KEY_UP, 'B': curses.KEY_DOWN, 'C': curses.KEY_RIGHT,
                 'D': curses.KEY_LEFT, 'H': curses.KEY_HOME, 'F': curses.KEY_END}[sequence[-1]]

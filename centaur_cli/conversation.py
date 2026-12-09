@@ -88,6 +88,7 @@ def describe_activity(call, result=None):
         'agent_status': ('Consultando agentes', 'Consultou agentes', 'agent_id'),
         'send_agent_message': ('Enviando orientação', 'Orientação enviada', 'agent_id'),
         'wait_agents': ('Aguardando agentes', 'Consultou agentes', 'wait_seconds'),
+        'merge_agent_work': ('Integrando trabalho', 'Integrou trabalho', 'agent_id'),
         'submit_report': ('Registrando relatório', 'Registrou relatório', 'summary'),
         'ask_user': ('Perguntando', 'Perguntou', 'question'),
         'computer_start': ('Iniciando tela', 'Observou tela', 'purpose'),

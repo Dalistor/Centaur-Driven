@@ -5,10 +5,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 from centaur_cli.agent import project_prompt
-from centaur_cli.completion import SkillCompletion
+from centaur_cli.completion import COMMANDS, SkillCompletion, canonical, unknown_command
 from centaur_cli.history import ChatStore
 from centaur_cli.skill_catalog import additional_names
-from centaur_cli.terminal import Terminal
+from centaur_cli.terminal import Terminal, bell_wanted
 from centaur_cli.tools import ProjectTools
 
 
@@ -27,6 +27,61 @@ class CompletionTests(unittest.TestCase):
     def type(self, text):
         for char in text:
             self.terminal.handle(char)
+
+    def test_every_local_command_answers_to_slash_and_completes_at_the_start_only(self):
+        completion = self.terminal.completion
+        completion.update('/')
+        self.assertEqual(completion.options, list(COMMANDS))  # Uma tabela: autocomplete, /help e reconhecimento.
+        completion.update('/re')
+        self.assertEqual(completion.options, ['rename', 'retry', 'rewind', 'revoke'])
+        self.assertTrue(completion.local_command('/re'))
+        completion.update('veja src/re')
+        self.assertFalse(completion.visible)
+        completion.update('abra /re')  # No meio da frase, / é caminho.
+        self.assertFalse(completion.visible)
+        self.assertEqual((canonical('$config claude'), canonical('$spec x'), canonical('texto $config')),
+                         ('/config claude', '$spec x', 'texto $config'))
+        self.type('/wi')
+        with patch('centaur_cli.terminal.threading.Thread') as thread:
+            self.terminal.handle('\r')  # Um Enter completa e executa, sem chamar o modelo.
+            thread.assert_not_called()
+        self.assertTrue(self.terminal.wide_chat)
+        self.assertFalse(self.terminal.chat['messages'])
+
+    def test_help_lists_commands_without_touching_the_conversation_and_typos_are_not_sent(self):
+        with patch('centaur_cli.terminal.threading.Thread') as thread:
+            self.terminal.busy = True  # Funciona durante a execução.
+            self.terminal.draft = '/help'
+            self.terminal.submit()
+            shown = '\n'.join(str(line) for line in self.terminal.lines(120))
+            for name in COMMANDS:
+                self.assertIn('/' + name, self.terminal.diagnostic_report)
+            self.assertIn('Ctrl+O', self.terminal.diagnostic_report)
+            self.assertIn('$run', self.terminal.diagnostic_report)
+            self.assertIn('/retry', shown)
+            self.terminal.draft = '/help'
+            self.terminal.submit()
+            self.assertIsNone(self.terminal.diagnostic_report)
+            self.terminal.busy = False
+            self.terminal.draft = '/stauts'
+            self.terminal.submit()
+            self.assertIn('você quis dizer /status?', self.terminal.notice)
+            self.assertEqual(self.terminal.draft, '/stauts')  # Fica para corrigir.
+            thread.assert_not_called()
+        self.assertFalse(self.terminal.chat['messages'])
+        self.assertIsNone(unknown_command('/new'))
+        self.assertIsNone(unknown_command('/home/user/arquivo.txt'))
+
+    def test_bell_rings_only_when_the_user_is_away_unless_configured(self):
+        with patch.dict('os.environ', {'CENTAUR_BELL': ''}):
+            self.assertEqual((bell_wanted(True), bell_wanted(False)), (False, True))
+        with patch.dict('os.environ', {'CENTAUR_BELL': 'always'}):
+            self.assertTrue(bell_wanted(True))
+        with patch.dict('os.environ', {'CENTAUR_BELL': 'off'}):
+            self.assertFalse(bell_wanted(False))
+        self.terminal.events.put(('done', 'Pronto.'))
+        self.terminal.drain_events()
+        self.assertEqual(self.terminal.attention, ['done'])
 
     def test_dollar_filters_centaur_skills_and_enter_only_inserts(self):
         self.type('Execute $ru')

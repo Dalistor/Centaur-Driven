@@ -59,7 +59,7 @@ Exemplo mínimo de `.centaur/contracts/agendamento/v001.json` (adaptar, nunca re
 }
 ```
 
-Ao aprovar, incluir `"approval": {"by": "autor da decisão", "at": "data ISO-8601", "reference": "referência real ao pedido/decisão"}` e remover de `decisions` apenas lacunas resolvidas. Um contrato com decisão material aberta não libera suas regras; separar capacidades independentes em contratos menores para não bloquear o sistema inteiro.
+No terminal Centaur a aprovação é registrada pela tela `/contracts`, pelo dev, com referência `centaur-tui:sha256:…` (hash do conteúdo aprovado); o agente não grava `approved` nem `approval`. Em outros clientes, ao aprovar, incluir `"approval": {"by": "autor da decisão", "at": "data ISO-8601", "reference": "referência real ao pedido/decisão"}` e remover de `decisions` apenas lacunas resolvidas. Um contrato com decisão material aberta não libera suas regras; separar capacidades independentes em contratos menores para não bloquear o sistema inteiro.
 
 ## Executar uma entrega por comportamento
 

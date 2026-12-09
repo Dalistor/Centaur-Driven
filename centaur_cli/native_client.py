@@ -497,6 +497,10 @@ class NativeClient:
             text = text.replace(secret, '[CHAVE OCULTA]')
         return text
 
+    def release_session(self, owner):
+        if self.session_mode and owner:
+            native_session.release(self, owner)
+
     def cache_warm(self, owner):
         """True/False when the persistent session decides it; None leaves it to the time since the last request."""
         return native_session.alive(self, owner) if self.session_mode and owner else None

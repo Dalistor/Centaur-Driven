@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from centaur_cli.agent import run_turn
-from centaur_cli.agent_runtime import AgentGroup
+from centaur_cli.agent_runtime import AgentGroup, user_text
 from centaur_cli.attachments import provider_messages
 from centaur_cli.context import compact_chat
 from centaur_cli.history import ChatStore
@@ -29,6 +29,7 @@ ENGINE = '''import json, sys, time
 
 def answer(messages, model):
     first = next(m['content'] for m in messages if m['role'] == 'user')
+    first = first.removeprefix('<user_query>\\n').removesuffix('\\n</user_query>')  # O principal marca a fala do usuário.
     if messages[0]['content'].startswith('Resuma o histórico'):
         return {'content':'Resumo: objetivo preservado; validar os arquivos atuais.', 'calls':[]}
     if len(messages) == 2:
@@ -50,7 +51,7 @@ def answer(messages, model):
 if __name__ == '__main__':
     prompt = sys.stdin.read()
     data = json.loads(prompt[prompt.index('\\n{"conversation"') + 1:])
-    if any(m.get('content') == 'hang' for m in data['conversation']):
+    if any(m.get('content') == '<user_query>\\nhang\\n</user_query>' for m in data['conversation']):
         time.sleep(30)
     argv = sys.argv
     model = argv[argv.index('--model')+1]
@@ -221,7 +222,7 @@ class BackendFlowTests(unittest.TestCase):
                     entered.set()
                     return process
                 def http(request, **options):
-                    if any(message.get('content') == 'hang' for message in json.loads(request.data)['messages']):
+                    if any(message.get('content') == user_text('hang') for message in json.loads(request.data)['messages']):
                         entered.set()
                         release.wait(8)
                         return io.BytesIO(b'{"choices":[{"message":{"role":"assistant","content":"Late"}}]}')
