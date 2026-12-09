@@ -15,7 +15,7 @@ from .permissions import MODE_HELP
 from .interaction import RequestTimeout, TurnCancelled
 from .login import LoginRequired
 from . import grants
-from .context import context_used, pruning_limit, prune_tool_results, active_messages, compaction_state, record_context, record_spend, working_window, auto_compaction_needed, compact_chat, save_compaction, save_compaction_progress, context_window, current_context_usage, estimate_tokens, CompactionPaused, model_view
+from .context import context_used, pruning_limit, prune_tool_results, compaction_state, record_context, record_spend, working_window, auto_compaction_needed, compact_chat, save_compaction, save_compaction_progress, context_window, current_context_usage, estimate_tokens, CompactionPaused, model_view
 
 
 TOOL_PROMPT = ('Ferramentas de arquivo: localize com glob e grep em vez de run_command; leia com read_file, que numera '
