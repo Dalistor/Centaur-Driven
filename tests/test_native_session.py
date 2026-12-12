@@ -228,8 +228,13 @@ class NativeSessionTests(unittest.TestCase):
 
     def test_image_seen_with_view_image_rides_the_tool_result_without_restarting_the_session(self):
         import base64
-        (self.root / 'tela.png').write_bytes(base64.b64decode(
-            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='))
+        png = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==')
+        (self.root / 'tela.png').write_bytes(png)
+        # Sem depender do Pillow (extra opcional): a imagem entra na fila de entrega única como no view_image real.
+        def view(path, region=None):
+            self.tools.pending_images.append(('tela.png · 1×1 px', png))
+            return 'Imagem tela.png · 1×1 px: anexada à próxima decisão, uma única vez.'
+        self.tools.view_image = view
         self.assertEqual(self.turn('veja a imagem'), '1|viu')
         self.assertEqual(self.turn('e agora?'), '2|eco:e agora?')
         entries = self.all_entries()
