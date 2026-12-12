@@ -41,6 +41,26 @@ class ContextTests(unittest.TestCase):
         self.chat['messages'] = [{'role': 'user' if i % 2 == 0 else 'assistant',
                                  'content': f'Mensagem {i}: ' + 'contexto relevante ' * 80} for i in range(14)]
 
+    def test_old_skill_reads_leave_the_context_only_when_the_cache_is_already_cold(self):
+        from centaur_cli.context import prune_old_skills
+        skill = 'Skill: run/SKILL.md | linhas 1–128 de 128\n' + 'regra do fluxo. ' * 200
+        chat = {'id': 'c' * 32, 'model': 'm', 'messages': [
+            {'role': 'user', 'content': '$run 0001'},
+            {'role': 'assistant', 'content': None, 'tool_calls': [{'id': 's1', 'type': 'function',
+             'function': {'name': 'read_skill', 'arguments': '{"path": "run/SKILL.md"}'}}]},
+            {'role': 'tool', 'tool_call_id': 's1', 'content': skill},
+            {'role': 'assistant', 'content': 'Pronto.'},
+            {'role': 'user', 'content': 'Pode seguir'}]}
+        warm, cold = Mock(cache_warm=lambda _: True), Mock(cache_warm=lambda _: False)
+        self.assertFalse(prune_old_skills(chat, warm))  # Cache quente: reescrever custaria o reenvio.
+        self.assertEqual(active_messages(chat)[2]['content'], skill)
+        self.assertTrue(prune_old_skills(chat, cold))
+        view = active_messages(chat)
+        self.assertIn('skill lida num turno anterior', view[2]['content'])
+        self.assertLess(len(view[2]['content']), 400)
+        self.assertEqual(chat['messages'][2]['content'], skill)  # O histórico salvo fica inteiro.
+        self.assertFalse(prune_old_skills(chat, cold))  # Nada novo a omitir.
+
     def test_summary_is_tool_free_preserves_history_and_does_not_clear_retry(self):
         self.chat['last_error'] = 'Timeout'
         before = copy.deepcopy(self.chat)

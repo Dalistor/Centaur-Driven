@@ -60,6 +60,29 @@ def user_text(content):
     return f'<user_query>\n{neutralize(content)}\n</user_query>'
 
 
+REPORT_HEAD = 600
+
+
+def delivered_report(result):
+    """O relatório que vai para quem delegou: structured inteiro e só o começo do texto livre.
+
+    O texto final do executor costuma repetir o que submit_report já declarou (arquivos, verificações,
+    pendências); entregue inteiro, ele ocupa o contexto do coordenador duas vezes em todas as etapas
+    seguintes. O relatório completo continua no registro do agente e volta com agent_status.
+    """
+    structured = result.get('structured') if isinstance(result.get('structured'), dict) else None
+    body = str(result.get('report') or '')
+    if not structured or not str(structured.get('summary') or '').strip() or len(body) <= REPORT_HEAD:
+        return result
+    cut = body.rfind('\n', 0, REPORT_HEAD)
+    head = body[:cut if cut > REPORT_HEAD // 2 else REPORT_HEAD].rstrip()
+    return {**{key: value for key, value in result.items() if key not in ('history', 'principal_id')},
+            'report': head + ' […]',
+            'report_note': (f'Texto final resumido ({len(head)} de {len(body)} caracteres); structured traz arquivos, '
+                            f'verificações, pendências e bloqueios declarados. agent_status com agent_id {result.get("id")} '
+                            'devolve o relatório completo, se precisar.')}
+
+
 def report_text(result):
     """Um relatório de subagente, delimitado e atribuído; o JSON ocupa uma única linha."""
     attributes = ' '.join(f'{key}="{escape(str(result.get(key) or ""), quote=True)[:200]}"' for key in ('id', 'status', 'title'))
@@ -308,7 +331,7 @@ class AgentGroup:
                 if recipient in self.mailboxes:
                     # Completion cannot disappear behind a full communication inbox.
                     mailbox = self.mailboxes[recipient]
-                    delivered = result if recipient == parent else brief
+                    delivered = delivered_report(result) if recipient == parent else brief
                     report = report_text(delivered)
                     mailbox.append({'id': uuid4().hex, 'result': delivered,
                                     'message': {'role': 'user', 'content': report,

@@ -319,7 +319,7 @@ entrega o que estiver guardado junto com ela.
 | Clique no campo de mensagem | Mover o cursor por células, incluindo quebras, Unicode e anexos atômicos; não envia a mensagem. |
 | Clique / roda sobre os painéis laterais | Abrir o histórico ou input do subagente / rolar a lista de subagentes ativos. |
 | Ctrl+E | Voltar ao fim da conversa. |
-| `$computer [status|pause|resume|revoke]` ou Ctrl+G | Consultar/pausar/retomar controle; revoke e Ctrl+G revogam a autorização do chat. |
+| `$computer [status|on|off|pause|resume|revoke]` ou Ctrl+G | Consultar/pausar/retomar controle; on/off ligam ou desligam as ferramentas de computador no chat; revoke e Ctrl+G revogam a autorização do chat. |
 | Ctrl+C durante execução | Interromper o turno, encerrar comandos locais e parar computer use. No OpenRouter, a chamada atual pode aguardar o timeout de rede; nenhuma ação nova será aplicada. |
 | ↑ / ↓ ou Tab, Enter, Esc em perguntas | Escolher uma opção, escrever outra resposta ou pular. Pular não autoriza o agente a inventar uma escolha. |
 | `y` / `n` | Permitir ou recusar a gravação/comando exibido. |
@@ -982,6 +982,7 @@ essa autorização. Ela não é herdada por subagentes.
 | Comando/atalho | Efeito |
 | --- | --- |
 | `$computer` ou `$computer status` | Mostrar captura/controle e autorização do chat. |
+| `$computer on` / `$computer off` | Ligar ou desligar as ferramentas de computador neste chat a partir do próximo turno. Sem escolha, elas só entram no chat que já tem autorização ou já usou computer use: cada ferramenta ocupa contexto em todas as chamadas. |
 | `$computer pause` | Pausar captura e controle; a tarefa aguarda. |
 | `$computer resume` | Liberar retomada sem nova confirmação. |
 | `$computer revoke` ou **Ctrl+G** | Revogar a autorização e interromper o turno atual; próximo uso exige consentimento. |

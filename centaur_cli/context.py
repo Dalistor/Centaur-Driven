@@ -124,10 +124,42 @@ def carried_state(messages, through, old=None):
     return ({'plan': plan} if plan else {}) | ({'files': files[-80:]} if files else {})
 
 
-def pruning_limit(chat):
-    state = chat.get('tool_pruning')
+def pruning_limit(chat, kind='tool_pruning'):
+    state = chat.get(kind)
     through = state.get('through') if isinstance(state, dict) else None
     return through if type(through) is int and 0 < through <= len(chat['messages']) else 0
+
+
+SKILL_PRUNED_NOTE = ('\n[… skill lida num turno anterior, omitida do contexto para economizar tokens. '
+                     'Se o fluxo dela ainda for necessário, leia de novo com read_skill.]')
+
+
+def skill_reads(messages, start, end):
+    """Índices dos resultados de read_skill grandes entre start e end."""
+    calls = {call.get('id') for message in messages[:end] for call in message.get('tool_calls') or []
+             if call.get('function', {}).get('name') == 'read_skill'}
+    return [index for index in range(start, end) if messages[index].get('role') == 'tool'
+            and messages[index].get('tool_call_id') in calls and isinstance(messages[index].get('content'), str)
+            and len(messages[index]['content']) > PRUNE_MINIMUM]
+
+
+def prune_old_skills(chat, client):
+    """Na virada de turno com o cache frio, omite skills lidas em turnos anteriores.
+
+    Reescrever mensagens antigas faz o provedor reprocessar a conversa sem cache e reinicia a sessão
+    nativa; com o cache já frio esse preço será pago de qualquer forma, então a poda sai de graça.
+    Com cache quente, nada muda. A skill volta inteira se for lida de novo.
+    """
+    if os.environ.get('CENTAUR_AUTOCOMPACT', '1').lower() in ('0', 'false', 'off'):
+        return False
+    messages = chat['messages']
+    turn = next((index for index in range(len(messages) - 1, -1, -1)
+                 if messages[index].get('role') == 'user' and not messages[index].get('agent_source')), None)
+    start = pruning_limit(chat, 'skill_pruning')
+    if not turn or turn <= start or not skill_reads(messages, start, turn) or cache_warm(chat, client):
+        return False
+    chat['skill_pruning'] = {'through': turn}
+    return True
 
 
 def pruned_reports(content):
@@ -159,6 +191,11 @@ def active_messages(chat):
     if limit > start:
         # A view only: the saved history keeps every tool result in full.
         recent = [pruned_result(message) if index < limit else message
+                  for index, message in enumerate(recent, start)]
+    skills = pruning_limit(chat, 'skill_pruning')
+    if skills > max(start, limit):
+        hidden = set(skill_reads(chat['messages'], max(start, limit), skills))
+        recent = [{**message, 'content': message['content'][:200] + SKILL_PRUNED_NOTE} if index in hidden else message
                   for index, message in enumerate(recent, start)]
     if not state:
         return list(recent)
@@ -237,6 +274,25 @@ def record_context(chat, client, payload, definitions, response=None):
                              'usage_scope': 'request' if counted else 'estimate'}
 
 
+RESTART_LABELS = {'ociosa': 'ociosa', 'prompt': 'system prompt mudou', 'ferramentas': 'ferramentas mudaram',
+                  'modelo': 'modelo mudou', 'historico': 'histórico divergiu', 'processo': 'CLI encerrou',
+                  'interrupcao': 'interrupção', 'erro': 'erro', 'cancelada': 'cancelamento', 'compactacao': 'compactação',
+                  'limite': 'limite de sessões', 'inicio': 'sem sessão anterior', 'encerrada': 'sessão liberada',
+                  'ocupada': 'sessão ocupada', 'sem_sessao': 'sem sessão persistente', 'desconhecido': 'desconhecido'}
+
+
+def restart_summary(spends):
+    """'histórico divergiu 2, ociosa 1' somando os motivos registrados."""
+    counts = {}
+    for spend in spends:
+        reasons = spend.get('restart_reasons') if isinstance(spend, dict) else None
+        for category, count in (reasons.items() if isinstance(reasons, dict) else ()):
+            if isinstance(category, str) and type(count) is int and count > 0:
+                counts[category] = counts.get(category, 0) + count
+    return ', '.join(f'{RESTART_LABELS.get(category, category)} {count}'
+                     for category, count in sorted(counts.items(), key=lambda item: -item[1]))
+
+
 def record_spend(chat, response):
     """Accumulate what the provider billed for this chat; display only."""
     usage = getattr(response, 'usage', None) or {}
@@ -244,6 +300,12 @@ def record_spend(chat, response):
     if getattr(response, 'restarted', False) is True:
         spend = chat['spend'] = chat.get('spend') if isinstance(chat.get('spend'), dict) else {}
         spend['restarts'] = spend.get('restarts', 0) + 1
+        reason = getattr(response, 'restart_reason', None)
+        if isinstance(reason, dict) and isinstance(reason.get('category'), str):
+            reasons = spend['restart_reasons'] = spend.get('restart_reasons') if isinstance(spend.get('restart_reasons'), dict) else {}
+            reasons[reason['category']] = reasons.get(reason['category'], 0) + 1
+            spend['last_restart'] = {'category': reason['category'], 'detail': str(reason.get('detail') or '')[:300],
+                                     'at': round(time.time()), 'messages': len(chat.get('messages') or [])}
     if type(prompt) is not int or prompt < 0:
         return
     details = usage.get('prompt_tokens_details') if isinstance(usage.get('prompt_tokens_details'), dict) else {}
@@ -252,6 +314,7 @@ def record_spend(chat, response):
     spend = chat.get('spend') if isinstance(chat.get('spend'), dict) else {}
     chat['spend'] = {
         **({'restarts': spend['restarts']} if type(spend.get('restarts')) is int else {}),
+        **{key: spend[key] for key in ('restart_reasons', 'last_restart') if isinstance(spend.get(key), dict)},
         'requests': spend.get('requests', 0) + 1,
         'input': spend.get('input', 0) + prompt,
         'cached': spend.get('cached', 0) + (min(cached, prompt) if type(cached) is int and cached > 0 else 0),
@@ -275,6 +338,9 @@ def spend_label(spend, children=()):
     restarts = sum(entry.get('restarts', 0) for entry in totals if type(entry.get('restarts')) is int)
     if restarts:
         label += f' · {restarts} reinício(s) de sessão sem cache'
+        reasons = restart_summary(totals)
+        if reasons:
+            label += f' ({reasons})'
     if total['cost']:
         label += f' · US$ {total["cost"]:.2f}'
     if children:

@@ -2,7 +2,7 @@
 name: run
 description: Coordena uma spec por execução pelo terminal, com posse explícita, execução adaptativa, evidências e integração conforme autorização.
 metadata:
-  version: 5.6.1
+  version: 5.7.0
   dependencies: clean-code
   optional-dependencies: graphify, _internal/memory
 ---
@@ -46,21 +46,12 @@ Cada executor recebe: spec/task, contrato/versão/regras, objetivo observável, 
 No CLI Centaur, **delegue cada task elegível com `delegate_task`**. O coordenador organiza
 dependências, confere resultados e consolida a spec; não executa todas as tasks sozinho.
 A ferramenta cria uma sessão independente, com histórico próprio, sem herdar o chat inteiro.
-Informe `title` com o ID qualificado e `task` com o pacote completo do executor descrito acima.
+Informe `title` com o ID qualificado e `task` com o pacote completo do executor descrito acima, copiando da spec o trecho da task (objetivo, regras, arquivos, aceite e verificação) em vez de mandar o executor ler a spec inteira: cada leitura dele é reenviada em todas as etapas seguintes.
 Inclua expressamente os arquivos que ele pode editar, o modo TDD/direto, o aceite e a estratégia mínima de verificação. Novos testes exigem falha concreta em ponto vital ainda sem proteção suficiente; não delegue uma bateria genérica.
 
-**Confira primeiro o backend conectado e os campos de `delegate_task`.** Com Codex ou Claude, mantenha o backend e escolha `model` dentre os valores listados pela ferramenta, conforme complexidade, risco e as descrições do catálogo: modelo rápido para tarefas simples, modelo de maior capacidade para incerteza ou risco alto. Se não houver catálogo, omita `model` para manter o principal. Não use `cost_tier` nesses backends. O Codex lê seu catálogo local; Claude oferece aliases `haiku`, `sonnet` e `opus`. O acesso depende da conta: falha de modelo deve ser relatada, sem trocar de provedor ou repetir alterações cegamente. Preserve coordenação, posse e verificação no fluxo Centaur; não crie agentes nativos fora da ferramenta de delegação.
+**Confira primeiro o backend conectado e os campos de `delegate_task`.** Com Codex ou Claude, mantenha o backend e escolha `model` dentre os valores listados pela ferramenta, conforme complexidade, risco e as descrições do catálogo. Comece pelo menor modelo que dá conta: task mecânica e bem especificada (ajuste de UI, ligar IPC ou composição já desenhada, configuração, teste no padrão de um existente) vai para o mais rápido; decisões locais de implementação, para o intermediário; investigação difícil ou risco alto, para o de maior capacidade. Se não houver catálogo, omita `model` para manter o principal. Não use `cost_tier` nesses backends. O Codex lê seu catálogo local; Claude oferece aliases `haiku`, `sonnet` e `opus`. O acesso depende da conta: falha de modelo deve ser relatada, sem trocar de provedor ou repetir alterações cegamente. Preserve coordenação, posse e verificação no fluxo Centaur; não crie agentes nativos fora da ferramenta de delegação.
 
-**Somente com OpenRouter:** Use `model: openrouter/auto` por padrão. O [Auto Router](https://openrouter.ai/docs/guides/routing/routers/auto-router)
-classifica o trabalho e seleciona modelos conforme o tipo de task, capacidade, suporte às
-ferramentas e faixa de custo. Não escolha nomes comerciais fixos por familiaridade. Modelo
-explícito é reservado a uma instrução do usuário ou da própria task.
-
-Defina `cost_tier` conforme o trabalho: `low` para leitura/ajuste simples; `medium` para
-implementação comum; `high` para investigação difícil ou maior risco; `xhigh`/`max` somente
-quando a complexidade justificar e o limite configurado permitir. Essa é uma faixa de
-roteamento, não um teto de gasto em dinheiro. O padrão do CLI permite até `high`;
-`--max-subagent-tier` ajusta o máximo. Não aumente a faixa só porque existem créditos.
+**Somente com OpenRouter:** leia [escolha de modelos no OpenRouter](references/openrouter.md) (Auto Router e `cost_tier`); nos demais backends, ignore essa referência.
 
 Investigação, localização de código e revisão não alteram arquivos: delegue-as com `mode: explore`. Esse executor é somente leitura, não carrega `AGENTS.md` nem o catálogo de skills e, sem `model` informado, usa o modelo mais rápido adequado; inclua na task as regras do projeto de que ele depender. Tasks que gravam arquivos usam o modo padrão.
 

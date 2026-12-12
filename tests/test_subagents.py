@@ -88,9 +88,39 @@ class SubagentTests(unittest.TestCase):
         self.assertLess(len(essentials), 6000)
         self.assertIn(essentials, executor)
         self.assertIn('não leia clean-code', executor)
+        # O prompt do executor não manda ler de novo o resumo que já recebeu; o do coordenador manda.
+        self.assertNotIn('leia uma vez _internal/essentials/SKILL.md', executor)
+        self.assertIn('leia uma vez _internal/essentials/SKILL.md', project_prompt(self.root))
         self.assertNotIn('Dependências apontam para dentro', reader)  # Quem só lê não escreve código.
         base = ProjectTools(self.root, lambda _: True)
         self.assertIn('Quando abrir a fonte completa', base.execute('read_skill', {'path': '_internal/essentials/SKILL.md', 'start_line': '1'}))
+
+    def test_executor_does_not_reread_the_essentials_already_in_its_instructions(self):
+        base = ProjectTools(self.root, lambda _: True, approval_mode='never')
+        executor = SubagentTools(base, Mock(allows_model_routing=True), self.parent_id, lambda _: None, executor=True)
+        from centaur_cli.subagents import ESSENTIALS_REPEAT
+        self.assertEqual(executor.execute('read_skill', {'path': '_internal/essentials/SKILL.md', 'start_line': '1'}), ESSENTIALS_REPEAT)
+        # O coordenador continua lendo o resumo inteiro.
+        coordinator = SubagentTools(base, Mock(allows_model_routing=True), self.parent_id, lambda _: None)
+        self.assertIn('Quando abrir a fonte completa',
+                      coordinator.execute('read_skill', {'path': '_internal/essentials/SKILL.md', 'start_line': '1'}))
+
+    def test_report_to_the_delegator_keeps_structured_and_only_the_head_of_the_prose(self):
+        from centaur_cli.agent_runtime import delivered_report
+        prose = 'Primeira linha do relatório.\n' + 'detalhe repetido. ' * 200
+        result = {'id': 'x' * 32, 'title': 't', 'status': 'reported', 'history': '/h.json', 'principal_id': 'p',
+                  'report': prose, 'branch': 'centaur/x', 'structured': {'summary': 'Feito.', 'files': ['a.py'], 'checks': [],
+                                                                       'pending': [], 'blockers': []}}
+        delivered = delivered_report(result)
+        self.assertLess(len(delivered['report']), 700)
+        self.assertTrue(delivered['report'].startswith('Primeira linha'))
+        self.assertEqual((delivered['structured'], delivered['branch']), (result['structured'], 'centaur/x'))
+        self.assertIn('agent_status', delivered['report_note'])
+        self.assertNotIn('history', delivered)
+        self.assertEqual(result['report'], prose)  # O registro do agente guarda o texto completo.
+        short = {**result, 'report': 'curto'}
+        self.assertIs(delivered_report(short), short)
+        self.assertIs(delivered_report({**result, 'structured': None}).get('report'), prose)
 
     def test_explore_executor_cannot_write_or_delegate_even_if_it_asks(self):
         base = ProjectTools(self.root, lambda _: True, approval_mode='never')

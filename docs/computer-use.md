@@ -27,6 +27,11 @@ usuário, compartilhado entre projetos/processos; subagentes não recebem comput
 `$computer status/pause/resume/revoke` são comandos locais; Ctrl+G revoga em qualquer menu
 ou input. Revogar interrompe o turno; Ctrl+C interrompe mantendo a autorização.
 
+As ferramentas `computer_*` só entram no chat que já tem autorização, já usou computer use ou
+recebeu `$computer on`: cada definição ocupa contexto em todas as chamadas ao modelo. Sem elas,
+o modelo vê aplicações por script com captura e `view_image` e pede `$computer on` quando
+precisar controlar um display. `$computer off` as retira mesmo com autorização concedida.
+
 `computer_observe()` retorna ao monitor inteiro. Para ampliar:
 
 ```json
