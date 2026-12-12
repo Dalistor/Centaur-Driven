@@ -451,8 +451,11 @@ class NativeClient:
             if self.fixed_model and re.fullmatch(r'claude-(haiku|sonnet|opus|fable)-[0-9][a-z0-9-]*', self.fixed_model):
                 self.input_modalities[self.fixed_model] = ['text', 'image']
             # Subagentes escolhem entre estes; o modelo mais caro só entra por escolha explícita do usuário.
-            catalog = {'haiku': 'Tasks simples e rápidas', 'sonnet': 'Implementação comum',
-                       'opus': 'Investigação complexa e maior risco'}
+            catalog = {'haiku': ('Task mecânica e bem especificada, sem decisão de design: ajuste de UI ou texto, ligar '
+                                 'IPC/rota/composição já desenhada, configuração, renomear, teste no padrão de um existente'),
+                       'sonnet': ('Implementação com decisões locais: regra de negócio, integração entre camadas, '
+                                  'correção que exige diagnóstico'),
+                       'opus': 'Investigação difícil, arquitetura, segurança, dados ou operação irreversível'}
         else:
             cache = Path(os.environ.get('CODEX_HOME', str(Path.home() / '.codex'))) / 'models_cache.json'
             try:
@@ -571,7 +574,7 @@ class NativeClient:
             arguments += ['-']
         return arguments
 
-    def complete(self, model, messages, tools, *, cost_tier=None, session_id=None, effort='default', cancel_event=None, speed='standard', request_timeout=None, on_progress=None, on_delta=None):
+    def complete(self, model, messages, tools, *, cost_tier=None, session_id=None, effort='default', cancel_event=None, speed='standard', request_timeout=None, on_progress=None, on_delta=None, transient=0):
         if request_timeout is not None and (isinstance(request_timeout, bool)
                 or not isinstance(request_timeout, (int, float)) or not 0 < request_timeout <= 3600):
             raise ValueError('Tempo limite de requisição inválido.')
@@ -587,16 +590,21 @@ class NativeClient:
         if cancel_event is not None and cancel_event.is_set():
             raise TurnCancelled('Turno interrompido pelo usuário.')
         self.check_speed(model, speed)
+        # Sem sessão persistente, esta etapa reenvia a conversa inteira sem cache: conta como reinício.
+        fallback = (('sem_sessao', 'sessão persistente desativada após falhas seguidas; cada etapa reenvia o histórico')
+                    if self.backend == 'claude' and tools and not self.session_mode and self.session_failures else None)
         if self.session_mode and tools:
             try:
                 reply = native_session.complete(self, self.fixed_model if model is None else model, messages, tools,
                                                 effort=effort, speed=speed, timeout=timeout, owner=session_id,
-                                                cancel_event=cancel_event, on_progress=on_progress, on_delta=on_delta)
+                                                cancel_event=cancel_event, on_progress=on_progress, on_delta=on_delta,
+                                                transient=transient)
                 self.session_failures = 0
                 return reply
-            except native_session.SessionUnavailable:
+            except native_session.SessionUnavailable as error:
                 # Sem resposta alguma da sessão: esta etapa segue pelo caminho de uma chamada
                 # por etapa, que também relata autenticação e rede com precisão.
+                fallback = ('sem_sessao', 'sessão persistente indisponível: ' + self.redact(str(error))[:200])
                 self.session_failures += 1
                 self.session_mode = self.session_failures < 2
                 if on_delta is not None:
@@ -787,6 +795,9 @@ class NativeClient:
                     value = value['structured_output']
                 reply = self.reply(value, tools)
                 reply.usage = usage
+                if fallback and len([message for message in messages if message.get('role') != 'system']) > 1:
+                    reply.restarted = True
+                    reply.restart_reason = {'category': fallback[0], 'detail': fallback[1]}
                 # Codex exec publishes cumulative totals, not its last request.
                 # Keep spend separate; missing request counts use an estimate.
                 reply.context_usage = claude_context_usage(output) if self.backend == 'claude' else {}

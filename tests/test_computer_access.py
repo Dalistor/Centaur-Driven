@@ -233,11 +233,27 @@ class ComputerAccessTests(unittest.TestCase):
                 session.execute('computer_action',dict(action=action,frame_id=session.reference.identifier,x=3,y=4,**args))
             self.assertEqual(settle.call_count,1)
 
+    def test_computer_tools_enter_only_the_chat_that_asked_granted_or_used_them(self):
+        terminal=Terminal(self.root,'main',self.store,None)
+        chat=terminal.chat
+        self.assertFalse(terminal.computer_wanted(chat))  # Chat novo: sem ferramentas computer_* no contexto.
+        chat['messages']=[{'role':'assistant','content':None,'tool_calls':[{'id':'c1','type':'function',
+                           'function':{'name':'computer_start','arguments':'{}'}}]}]
+        self.assertTrue(terminal.computer_wanted(chat))  # Já usou: continua disponível.
+        terminal.draft='$computer off';terminal.submit()
+        self.assertIs(chat['computer_enabled'],False)
+        self.assertFalse(terminal.computer_wanted(chat))
+        self.assertIn('desligadas',terminal.notice)
+        terminal.draft='$computer on';terminal.submit()
+        self.assertTrue(terminal.computer_wanted(chat))
+        self.assertIs(json.loads(self.store.path(chat['id']).read_text())['computer_enabled'],True)
+
     def test_real_worker_pauses_in_menu_resumes_on_return_and_closes_after_task(self):
         terminal=Terminal(self.root,'main',self.store,None)
         terminal.computer_control.lease=DesktopLease(self.root/'worker.lock')
         parent=terminal.chat
         parent.update(title_attempted=True,messages=[{'role':'user','content':'Usar o computador'}])
+        terminal.draft='$computer on';terminal.submit()  # Ferramentas de computador só entram no chat que as pede.
         started=threading.Event();continue_task=threading.Event();actions=[]
         def run(chat,client,tools,store,emit,instructions,progress):
             computer=tools.base.computer

@@ -50,7 +50,10 @@ def main(path):
         waiting[number] = slot
         forward({'op': 'call', 'id': number, 'name': params.get('name'), 'arguments': params.get('arguments') or {}})
         slot['done'].wait()
-        respond(identifier, {'content': [{'type': 'text', 'text': str(slot['value'].get('text', ''))}],
+        # Imagens transitórias (view_image, quadros de computer use) seguem no próprio resultado.
+        images = [{'type': 'image', 'data': data, 'mimeType': 'image/png'}
+                  for data in slot['value'].get('images') or [] if isinstance(data, str)]
+        respond(identifier, {'content': [{'type': 'text', 'text': str(slot['value'].get('text', ''))}, *images],
                              'isError': bool(slot['value'].get('error'))})
 
     threading.Thread(target=receive, daemon=True).start()

@@ -15,7 +15,7 @@ from .permissions import MODE_HELP
 from .interaction import RequestTimeout, TurnCancelled
 from .login import LoginRequired
 from . import grants
-from .context import context_used, pruning_limit, prune_tool_results, compaction_state, record_context, record_spend, working_window, auto_compaction_needed, compact_chat, save_compaction, save_compaction_progress, context_window, current_context_usage, estimate_tokens, CompactionPaused, model_view
+from .context import context_used, pruning_limit, prune_old_skills, prune_tool_results, compaction_state, record_context, record_spend, working_window, auto_compaction_needed, compact_chat, save_compaction, save_compaction_progress, context_window, current_context_usage, estimate_tokens, CompactionPaused, model_view
 
 
 TOOL_PROMPT = ('Ferramentas de arquivo: localize com glob e grep em vez de run_command; leia com read_file, que numera '
@@ -68,7 +68,16 @@ def granted_prompt(root):
             'do que o usuário pediu. ')
 
 
-def project_prompt(root, computer=True):
+ESSENTIALS_TO_READ = ('Antes de escrever código, leia uma vez _internal/essentials/SKILL.md (resumo de clean-code, testes e contexto) '
+                      'em vez da clean-code inteira; a dependência clean-code completa, instalada localmente ou no diretório de skills '
+                      'do usuário, é acessível por read_skill com path clean-code/SKILL.md e só é aberta nos casos que o resumo lista. ')
+# O executor recebe o resumo na íntegra nas instruções da task: pedir a leitura só repetiria o texto no contexto.
+ESSENTIALS_IN_INSTRUCTIONS = ('O resumo de clean-code e da política de testes (_internal/essentials) já está no fim destas '
+                              'instruções: não o leia de novo; a clean-code completa (read_skill clean-code/SKILL.md) só '
+                              'nos casos que o resumo lista. ')
+
+
+def project_prompt(root, computer=True, executor=False):
     prompt = ('Você é Centaur, um assistente de programação no terminal. Responda em português. '
               'Investigue antes de alterar e valide o trabalho. Use ferramentas para consultar arquivos; não invente resultados. '
               + TOOL_PROMPT +
@@ -114,9 +123,12 @@ def project_prompt(root, computer=True):
               'e recomenda conclusão ou execução, sem alterar registros nem iniciar tasks. '
               'Quando delegate_task estiver disponível, $run delega cada task elegível '
               'a um subagente com contexto próprio. Descreva contrato, fontes, arquivos de posse, '
-              'dependências, risco, modo e aceite no campo task. O Auto Router seleciona '
+              'dependências, risco, modo e aceite no campo task, copiando o trecho da spec que vale para a task '
+              '(objetivo, regras, arquivos, aceite e verificação) em vez de mandar o executor ler a spec inteira. O Auto Router seleciona '
               'modelos apropriados somente no backend OpenRouter; escolha cost_tier conforme complexidade e limite do CLI. '
               'Com Codex/Claude, escolha model no catálogo de delegate_task conforme complexidade e risco; mantenha o backend, sem cost_tier. '
+              'Comece pelo menor modelo que dá conta: task mecânica e bem especificada vai para o mais rápido (haiku no Claude); '
+              'o intermediário fica para decisões locais de implementação; o maior, só para risco alto ou investigação difícil. '
               'Verifique o trabalho retornado antes de consolidar a spec. '
               'Para investigar, localizar código ou revisar um diff sem alterar arquivos, use delegate_task com '
               'mode="explore": executor somente leitura, com contexto fixo bem menor e modelo mais rápido por padrão. '
@@ -147,9 +159,7 @@ def project_prompt(root, computer=True):
               'quando isso estiver em um <user_query>. Novas mensagens do usuário orientam '
               'o trabalho a partir da próxima etapa; subagentes existentes continuam até concluir ou cancelar. '
               'Leia as skills relevantes antes de executar o fluxo. '
-              'Antes de escrever código, leia uma vez _internal/essentials/SKILL.md (resumo de clean-code, testes e contexto) '
-              'em vez da clean-code inteira; a dependência clean-code completa, instalada localmente ou no diretório de skills '
-              'do usuário, é acessível por read_skill com path clean-code/SKILL.md e só é aberta nos casos que o resumo lista. '
+              + (ESSENTIALS_IN_INSTRUCTIONS if executor else ESSENTIALS_TO_READ) +
               f'Skills adicionais do projeto em .centaur/skills: {", ".join(skill_catalog.additional_names(root)) or "nenhuma"}. '
               'Menções $nome invocam a skill Centaur: leia nome/SKILL.md via read_skill. '
               'Menções @nome invocam a skill adicional do projeto: leia @nome/SKILL.md '
@@ -242,7 +252,8 @@ def repeated_read(chat, call, result):
         return result
     messages, state = chat['messages'], compaction_state(chat)
     # Pruned or summarized results are no longer visible to the model: those reads must come back whole.
-    start = max(state['through'] if state else 0, pruning_limit(chat))
+    start = max(state['through'] if state else 0, pruning_limit(chat),
+                pruning_limit(chat, 'skill_pruning') if name == 'read_skill' else 0)
     same = {other['id'] for message in messages[start:] for other in message.get('tool_calls', [])
             if other['id'] != call['id'] and other['function']['name'] == name
             and other['function']['arguments'] == call['function']['arguments']}
@@ -268,6 +279,8 @@ def run_turn(chat, client, tools, store, emit, instructions='', progress=None):
                 recovered.append({'role': 'tool', 'tool_call_id': call['id'],
                                  'content': 'Execução interrompida; confira o estado antes de tentar novamente.'})
     messages[:] = recovered
+    if prune_old_skills(chat, client):
+        store.save(chat)
     mode = getattr(tools, 'approval_mode', 'ask')
     instructions += '\nModo de permissões: ' + mode + '. ' + MODE_HELP[mode] + '\n'
     activity = getattr(tools, 'activity', lambda phase: None)
@@ -305,13 +318,17 @@ def run_turn(chat, client, tools, store, emit, instructions='', progress=None):
             options['on_progress'] = tools.native_progress
         if getattr(client, 'keeps_sessions', False) is True:
             options['session_id'] = chat['id']  # Uma conversa nativa por chat ou subagente.
+            if observations:
+                # Quadros e imagens vão uma vez: a sessão nativa não deve contá-los como histórico.
+                options['transient'] = len(observations)
         if getattr(client, 'supports_streaming', False) is True and callable(getattr(tools, 'stream_text', None)):
             options['on_delta'] = tools.stream_text
         definitions = getattr(tools, 'definitions', TOOLS)
         computer = any(entry['function']['name'].startswith('computer_') for entry in definitions)
         if computer not in system:
             lean = getattr(tools, 'lean', False) is True
-            system[computer] = (lean_prompt(tools.root) if lean else project_prompt(tools.root, computer)) + instructions
+            executor = getattr(tools, 'executor', False) is True
+            system[computer] = (lean_prompt(tools.root) if lean else project_prompt(tools.root, computer, executor)) + instructions
         payload = [{'role': 'system', 'content': system[computer]}] + model_view(chat, client) + observations
         if prune_tool_results(chat, client, payload, definitions):
             store.save(chat)

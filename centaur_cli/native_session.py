@@ -59,10 +59,43 @@ SUSPENDED_NOTE = ('O harness suspendeu as últimas chamadas de ferramenta só pa
                   'pedido de parada nem espera pelo usuário por causa disso: o trabalho segue do próximo passo que '
                   'estava planejado.\n')
 SESSIONS, SESSIONS_LOCK = [], threading.Lock()
+# Por que a última conversa nativa de cada chat acabou: explica o próximo reinício sem cache.
+ENDED, ENDED_LIMIT = {}, 256
 
 
 class SessionMismatch(Exception):
     """O histórico do Centaur divergiu do que a sessão nativa já viu."""
+
+    def __init__(self, detail='o histórico divergiu do que a sessão já viu', category='historico'):
+        super().__init__(detail)
+        self.category, self.detail = category, detail
+
+
+def ended(client, owner, category, detail):
+    if owner is None:
+        return
+    with SESSIONS_LOCK:
+        ENDED[(id(client), owner)] = (category, detail)
+        while len(ENDED) > ENDED_LIMIT:
+            ENDED.pop(next(iter(ENDED)))
+
+
+def divergence(session, prints, roles, parts):
+    """Por que esta sessão não serve à conversa: (categoria, detalhe) legíveis, sem conteúdo."""
+    changed = [name for name in ('modelo', 'prompt', 'ferramentas') if session.parts.get(name) != parts.get(name)]
+    if changed:
+        labels = {'modelo': 'modelo, effort ou velocidade', 'prompt': 'system prompt (AGENTS.md, modo, data ou skills)',
+                  'ferramentas': 'lista de ferramentas'}
+        return changed[0], 'mudou: ' + ', '.join(labels[name] for name in changed)
+    if len(session.synced) > len(prints):
+        return 'historico', (f'o histórico encolheu de {len(session.synced)} para {len(prints)} mensagens '
+                             '(compactação, poda, /rewind ou /retry)')
+    index = next((position for position, value in enumerate(session.synced) if value != prints[position]), None)
+    if index is None:
+        return 'historico', 'o histórico não corresponde ao que a sessão já viu'
+    seen = session.roles[index] if index < len(session.roles) else '?'
+    return 'historico', (f'a mensagem {index + 1} de {len(session.synced)} mudou (antes {seen}, agora {roles[index]}); '
+                         'poda de resultados antigos, mensagem transitória ou edição do histórico')
 
 
 class SessionUnavailable(Exception):
@@ -112,15 +145,22 @@ def release(client, owner):
     with SESSIONS_LOCK:
         done = [session for session in SESSIONS if session.client is client and session.owner == owner and not session.busy]
     for session in done:
-        session.close()
+        session.close(('encerrada', 'o chat liberou a sessão (executor terminou)'))
 
 
-def claim(client, key, conversation, owner=None):
-    """Reserva a sessão ociosa cujo histórico é prefixo desta conversa; encerra as esquecidas."""
+def claim(client, key, conversation, owner=None, parts=None):
+    """Reserva a sessão ociosa cujo histórico é prefixo desta conversa; encerra as esquecidas.
+
+    Devolve (sessão, motivo): sem sessão reaproveitável, o motivo diz por que a anterior não serve.
+    """
     prints = [fingerprint(public(message)) for message in conversation]
+    roles = [str(message.get('role')) for message in conversation]
+    reasons, reason = {}, None
     with SESSIONS_LOCK:
         now = time.monotonic()
         stale = [session for session in SESSIONS if not session.busy and now - session.used > IDLE_SECONDS]
+        for session in stale:
+            reasons[session] = ('ociosa', f'sem uso por mais de {IDLE_SECONDS // 60} minutos; o CLI foi encerrado')
         live = [session for session in SESSIONS if session not in stale]
         matching = [session for session in live if session.client is client and session.key == key and not session.busy
                     and session.owner == owner and session.started
@@ -130,8 +170,20 @@ def claim(client, key, conversation, owner=None):
             # Um chat tem uma única conversa nativa: a que divergiu (compactação, /retry, troca
             # de modelo) não volta a servir e não deve ficar ocupando memória.
             diverged = [session for session in live if session.owner == owner and not session.busy and session is not chosen]
+            for session in diverged:
+                reasons[session] = divergence(session, prints, roles, parts or {})
             stale += diverged
             live = [session for session in live if session not in diverged]
+            if chosen is None:
+                mine = [session for session in stale if session.owner == owner and session.client is client]
+                if mine:
+                    reason = reasons[max(mine, key=lambda session: session.used)]
+                elif any(session.owner == owner and session.busy for session in live):
+                    reason = ('ocupada', 'a sessão deste chat estava ocupada com outra chamada')
+                else:
+                    reason = ENDED.get((id(client), owner)) or (
+                        'inicio', 'nenhuma sessão deste chat neste processo (Centaur reaberto, chat retomado '
+                        'ou sessão anterior encerrada)')
         if chosen is not None:
             chosen.busy = True
         elif len(live) >= MAX_SESSIONS:
@@ -140,19 +192,21 @@ def claim(client, key, conversation, owner=None):
                 raise SessionUnavailable('todas as sessões nativas estão ocupadas')
             # Sessão no meio de um turno (esperando resultado de ferramenta) é de um agente trabalhando: derrubá-la
             # reenvia o histórico inteiro sem cache na etapa seguinte. Vão primeiro as que estão entre turnos.
-            stale.append(min(idle, key=lambda session: (bool(session.pending), session.used)))
+            evicted = min(idle, key=lambda session: (bool(session.pending), session.used))
+            reasons[evicted] = ('limite', f'limite de {MAX_SESSIONS} sessões nativas abertas: a menos usada foi encerrada')
+            stale.append(evicted)
     for session in stale:
-        session.close()
-    return chosen
+        session.close(reasons.get(session))
+    return chosen, reason
 
 
 class NativeSession:
-    def __init__(self, client, key, model, effort, speed, system, tools, owner=None):
-        self.client, self.key, self.owner = client, key, owner
+    def __init__(self, client, key, model, effort, speed, system, tools, owner=None, parts=None):
+        self.client, self.key, self.owner, self.parts = client, key, owner, parts or {}
         self.alias, self.served = model or '', None
         self.busy, self.started, self.closed = True, False, False
         self.used = time.monotonic()
-        self.synced, self.pending, self.text, self.partial = [], {}, [], ''
+        self.synced, self.roles, self.pending, self.text, self.partial = [], [], {}, [], ''
         self.context, self.answered, self.settled = {}, False, False
         # Uso por requisição ao provedor (id da mensagem → tokens) e o quanto já foi entregue ao Centaur.
         self.billed, self.reported, self.current = {}, {'input': 0, 'cached': 0, 'output': 0}, None
@@ -223,8 +277,18 @@ class NativeSession:
                                              ensure_ascii=False) + '\n').encode('utf-8'))
         self.process.stdin.flush()
 
-    def deliver(self, conversation):
-        """Envia somente o que mudou desde a última etapa: resultados pendentes e novas mensagens."""
+    def remember(self, messages):
+        self.synced += [fingerprint(public(message)) for message in messages]
+        self.roles += [str(message.get('role')) for message in messages]
+
+    def deliver(self, conversation, transient=()):
+        """Envia somente o que mudou desde a última etapa: resultados pendentes e novas mensagens.
+
+        Mensagens transitórias (quadros de computer use, imagens de view_image) vão uma vez e não
+        entram no histórico: seguem junto do que é enviado agora, mas não contam como já vistas,
+        para a etapa seguinte, que não as traz, continuar sendo um prefixo da conversa nativa.
+        """
+        extra = [block for message in transient for block in user_blocks(message)]
         if not self.started:
             if len(conversation) == 1 and conversation[0].get('role') == 'user':
                 blocks = user_blocks(conversation[0])
@@ -232,20 +296,20 @@ class NativeSession:
                 history, images = split_images(conversation, max_images=32)
                 blocks = [{'type': 'text', 'text': SEED_NOTE + self.client.redact(json.dumps(
                     [public(message) for message in history], ensure_ascii=False))}, *image_blocks(images)]
-            self.say(blocks)
-            self.synced = [fingerprint(public(message)) for message in conversation]
+            self.say(blocks + extra)
+            self.remember(conversation)
             self.started = True
             return
         fresh, pending = conversation[len(self.synced):], dict(self.pending)
         if not fresh:
-            raise SessionMismatch
+            raise SessionMismatch('nada novo para enviar à sessão (etapa repetida)')
         for message in fresh:  # Confere tudo antes de enviar qualquer parte.
             if message.get('role') == 'tool' and message.get('tool_call_id') in pending:
                 del pending[message['tool_call_id']]
             elif message.get('role') == 'user':
                 pending = {}  # Chamadas sem resultado: o usuário interrompeu o lote.
             else:
-                raise SessionMismatch
+                raise SessionMismatch(f'mensagem {message.get("role")} inesperada depois do que a sessão já viu')
         results = [message for message in fresh if message.get('role') == 'tool']
         users = [message for message in fresh if message.get('role') == 'user']
         # Relatório ou recado de agente que chega com o lote completo não é interrupção: segue junto
@@ -254,9 +318,14 @@ class NativeSession:
                  and bool(results) and all(agent_data(message.get('content')) for message in users))
         if not users or aside:
             notes = AGENT_ASIDE + '\n\n'.join(str(message.get('content') or '') for message in users) if aside else ''
+            seen, images = split_images(list(transient), max_images=32) if transient else ([], [])
+            notes += ''.join('\n\n' + str(message.get('content') or '') for message in seen)
             for index, message in enumerate(results, 1):
+                last = index == len(results)
                 self.send_bridge({'op': 'result', 'id': self.pending.pop(message['tool_call_id']),
-                                  'text': str(message.get('content') or '') + (notes if index == len(results) else '')})
+                                  'text': str(message.get('content') or '') + (notes if last else ''),
+                                  **({'images': [base64.b64encode(data).decode('ascii') for data in images]}
+                                     if last and images else {})})
         else:
             blocks = []
             if self.pending:
@@ -267,7 +336,7 @@ class NativeSession:
                     self.send_bridge({'op': 'result', 'id': identifier, 'error': True, 'text': 'Interrompida pelo usuário.'})
                 self.pending.clear()
                 if not self.interrupt():
-                    raise SessionMismatch
+                    raise SessionMismatch('o CLI não confirmou a interrupção do turno em curso', 'interrupcao')
                 if results:
                     names = {call.get('id'): call.get('function', {}).get('name') for message in conversation
                              for call in message.get('tool_calls') or []}
@@ -275,8 +344,8 @@ class NativeSession:
                         f'{names.get(message["tool_call_id"]) or "ferramenta"}:\n{message.get("content") or ""}' for message in results)})
             for message in users:  # Um único turno, mesmo com várias mensagens acumuladas.
                 blocks += user_blocks(message)
-            self.say(blocks)
-        self.synced += [fingerprint(public(message)) for message in fresh]
+            self.say(blocks + extra)
+        self.remember(fresh)
 
     def interrupt(self):
         """Pede ao CLI que pare o turno em curso; True se ele confirmou e a conversa segue viva."""
@@ -365,10 +434,10 @@ class NativeSession:
             return event
         return None
 
-    def advance(self, conversation, tools, *, timeout, cancel_event=None, on_progress=None, on_delta=None):
+    def advance(self, conversation, tools, *, timeout, cancel_event=None, on_progress=None, on_delta=None, transient=()):
         """Entrega as novidades e espera a próxima resposta: chamadas de ferramenta ou texto final."""
         from .native_client import NativeTrace, failure_hint, process_error
-        self.deliver(conversation)
+        self.deliver(conversation, transient)
         started = last_output = time.monotonic()
         # Só eventos completos alimentam o diagnóstico; os deltas de texto contam apenas como atividade.
         output, seen, trace, rejected, notified = b'', 0, NativeTrace('claude'), 0, 0
@@ -388,7 +457,7 @@ class NativeSession:
 
         def finish(reply):
             self.text, self.partial = [], ''
-            self.synced.append(fingerprint(public(reply)))
+            self.remember([reply])
             reply.context_usage = self.context
             reply.model = self.served
             # Cada etapa leva o que consumiu. O total que o CLI informa só no fim do turno cobriria as etapas já
@@ -528,13 +597,15 @@ class NativeSession:
                     text = result.get('result') if isinstance(result.get('result'), str) and result['result'].strip() else '\n\n'.join(self.text)
                     return text.strip() or None
 
-    def close(self):
+    def close(self, reason=None):
         with SESSIONS_LOCK:
             if self in SESSIONS:
                 SESSIONS.remove(self)
             if self.closed:
                 return
             self.closed = True
+        if reason:
+            ended(self.client, self.owner, *reason)
         process = getattr(self, 'process', None)
         if process is not None:
             try:
@@ -583,29 +654,44 @@ def summarize(client, owner, conversation, prompt, *, timeout, cancel_event=None
     except (OSError, ValueError):
         return None
     finally:
-        session.close()
+        session.close(('compactacao', 'o contexto foi compactado; a conversa recomeça do resumo'))
 
 
-def complete(client, model, messages, tools, *, effort, speed, timeout, owner=None, cancel_event=None, on_progress=None, on_delta=None):
-    """Próxima resposta pela sessão persistente; SessionUnavailable devolve ao caminho por etapa."""
+def complete(client, model, messages, tools, *, effort, speed, timeout, owner=None, cancel_event=None, on_progress=None,
+             on_delta=None, transient=0):
+    """Próxima resposta pela sessão persistente; SessionUnavailable devolve ao caminho por etapa.
+
+    As últimas `transient` mensagens são entregues uma vez e não fazem parte do histórico.
+    """
     system = '\n'.join(str(message.get('content') or '') for message in messages if message.get('role') == 'system')
     conversation = [message for message in messages if message.get('role') != 'system']
+    transient = max(0, min(int(transient or 0), len(conversation) - 1))
+    extra = conversation[len(conversation) - transient:] if transient else []
+    conversation = conversation[:len(conversation) - transient]
     key = fingerprint([model, effort, speed, system, tools])
-    session = claim(client, key, conversation, owner)
+    parts = {'modelo': fingerprint([model, effort, speed]), 'prompt': fingerprint(system), 'ferramentas': fingerprint(tools)}
+    session, reason = claim(client, key, conversation, owner, parts)
     for attempt in range(2):
         reused = session is not None
         if session is None:
-            session = NativeSession(client, key, model, effort, speed, system, tools, owner)
+            session = NativeSession(client, key, model, effort, speed, system, tools, owner, parts)
         try:
             reply = session.advance(conversation, tools, timeout=timeout, cancel_event=cancel_event,
-                                    on_progress=on_progress, on_delta=on_delta)
+                                    on_progress=on_progress, on_delta=on_delta, transient=extra)
             # Sessão nova para conversa já em andamento: o histórico inteiro foi reenviado sem cache.
             reply.restarted = not reused and len(conversation) > 1
+            if reply.restarted:
+                category, detail = reason or ('desconhecido', 'motivo não identificado')
+                reply.restart_reason = {'category': category, 'detail': detail}
             session.used, session.busy = time.monotonic(), False
             return reply
         except (SessionMismatch, SessionUnavailable, BrokenPipeError, ConnectionError) as error:
             # Sessão reaproveitada que divergiu ou morreu ociosa: recomeça uma vez com o histórico salvo.
-            session.close()
+            if isinstance(error, SessionMismatch):
+                reason = (error.category, error.detail)
+            else:
+                reason = ('processo', 'o CLI encerrou ou a conexão caiu: ' + (str(error) or type(error).__name__)[:200])
+            session.close(reason)
             session = None
             if attempt or not reused and not isinstance(error, SessionMismatch):
                 raise SessionUnavailable(str(error) or 'sessão nativa indisponível') from None
@@ -614,5 +700,6 @@ def complete(client, model, messages, tools, *, effort, speed, timeout, owner=No
                 session.settled, session.used, session.busy = False, time.monotonic(), False
             else:
                 # Erro ou tempo limite: a próxima etapa recomeça com o histórico salvo.
-                session.close()
+                session.close(('cancelada', 'turno cancelado sem confirmação do CLI') if isinstance(error, TurnCancelled)
+                              else ('erro', 'erro ou tempo limite na etapa: ' + (str(error) or type(error).__name__)[:200]))
             raise

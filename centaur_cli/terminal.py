@@ -430,16 +430,25 @@ class Terminal:
         elif action == 'resume':
             self.computer_control.resume(chat_id)
             self.notice = 'Computer use disponível · o agente retoma durante a tarefa.'
+        elif action in ('on', 'off'):
+            # Ferramentas de computador ocupam cada chamada ao modelo: ficam fora até serem pedidas.
+            self.chat['computer_enabled'] = action == 'on'
+            self.store.save(self.chat)
+            self.notice = ('Ferramentas de computador ligadas neste chat a partir do próximo turno · a autorização '
+                           'continua sendo pedida no primeiro uso.' if action == 'on' else
+                           'Ferramentas de computador desligadas neste chat a partir do próximo turno · $computer on religa.')
         elif action == 'status':
             permissions = self.computer_control.permissions
             granted = ('deste chat ativa' if permissions.granted(chat_id) else
                        'deste chat só para display virtual' if permissions.granted(chat_id, 'virtual') else 'não concedida')
             state = 'em uso' if self.computer and self.computer.active else 'pausado' if chat_id in self.computer_control.paused else 'parado'
             display = DISPLAYS.find(chat_id)
-            self.notice = (f'Computador {state} · autorização {granted}' + (f' · display virtual {display.name} aberto' if display else '')
-                           + ' · $computer pause/resume/revoke')
+            tools = 'ligadas' if self.computer_wanted(self.chat) else 'desligadas ($computer on liga)'
+            self.notice = (f'Computador {state} · autorização {granted} · ferramentas {tools}'
+                           + (f' · display virtual {display.name} aberto' if display else '')
+                           + ' · $computer on/off/pause/resume/revoke')
         else:
-            self.notice = 'Uso: $computer [status|pause|resume|revoke] · Ctrl+G revoga imediatamente.'
+            self.notice = 'Uso: $computer [status|on|off|pause|resume|revoke] · Ctrl+G revoga imediatamente.'
             return
         self.draft = ''
 
@@ -468,6 +477,28 @@ class Terminal:
             return
         self.draft = ''
 
+    def computer_wanted(self, chat):
+        """Ferramentas de computador entram no chat que as pediu ($computer on), já tem autorização ou já as usou."""
+        choice = chat.get('computer_enabled')
+        if isinstance(choice, bool):
+            return choice
+        permissions = self.computer_control.permissions
+        if permissions.granted(chat['id']) or permissions.granted(chat['id'], 'virtual') or DISPLAYS.find(chat['id']):
+            return True
+        return any(call.get('function', {}).get('name', '').startswith('computer_')
+                   for message in chat.get('messages', []) for call in message.get('tool_calls') or [])
+
+    def restart_spends(self):
+        """[(rótulo, spend)] do chat e dos subagentes dele, para $credits e $diagnose."""
+        spends = [('principal', self.chat.get('spend'))]
+        try:
+            spends += [('subagente ' + str(entry.get('title') or entry.get('id', ''))[:40], entry.get('spend'))
+                       for entry in self.store.agents()
+                       if self.chat['id'] in (entry.get('principal_id'), entry.get('parent_id'))]
+        except (OSError, ValueError):
+            pass
+        return spends
+
     def submit(self):
         typed = without_attachment_markers(self.draft, self.pending_attachments).strip()  # O histórico guarda o que foi digitado.
         command = canonical(typed)
@@ -476,7 +507,7 @@ class Terminal:
                 self.notice = 'Uso: $diagnose [clear] · consulta local, inclusive durante a execução.'
                 return
             self.diagnostic_report = (None if command.endswith(' clear') else
-                                      render_diagnostics(collect_diagnostics(self.root, self.chat['id'])))
+                                      render_diagnostics(collect_diagnostics(self.root, self.chat['id']), self.restart_spends()))
             self.draft = ''
             self.scroll = 0
             self.notice = 'Diagnóstico local · $diagnose clear fecha · execução continua.'
@@ -516,11 +547,7 @@ class Terminal:
         if command in ('/credits', '$credits'):
             self.draft = ''
             self.credits_dirty = True
-            try:
-                children = [entry.get('spend') for entry in self.store.agents()
-                            if self.chat['id'] in (entry.get('principal_id'), entry.get('parent_id'))]
-            except (OSError, ValueError):
-                children = []
+            children = [spend for label, spend in self.restart_spends()[1:]]
             spent = spend_label(self.chat.get('spend'), children)
             self.notice = (spent + ' · ' if spent else '') + (('Atualizando saldo da conta OpenRouter…' if getattr(self.client, 'credits_key', None) else
                             'Atualizando limite da chave. $config → Saldo da conta habilita o saldo real.')
@@ -1196,7 +1223,7 @@ class Terminal:
             base = ProjectTools(self.root, self.approve,
                                 protected_keys=getattr(self.client, 'secrets', (getattr(self.client, 'api_key', None),)),
                                 approval_mode=self.approval_mode, ask_user=self.ask_user,
-                                cancel_event=self.cancel_event, computer=computer)
+                                cancel_event=self.cancel_event, computer=computer if self.computer_wanted(chat) else None)
             base.activity = lambda phase: self.registry.activity(chat['id'], phase)
             base.native_progress = lambda event: self.registry.native_event(chat['id'], event)
             base.stream_text = lambda text: self.events.put(('stream', text))
@@ -1221,9 +1248,13 @@ class Terminal:
                                     'entre os modelos listados em delegate_task. Não use cost_tier ou outro provedor. '
                                     'Se não houver catálogo, mantenha o modelo principal.\n'
                                     if self.backend != 'openrouter' else '')
+            computer_note = ('' if base.computer else
+                             '\nComputer use está desligado neste chat, sem as ferramentas computer_*. Para ver uma aplicação, '
+                             'use o script com captura e view_image descrito acima; se a tarefa exigir controlar um display, '
+                             'peça ao usuário para digitar $computer on.\n')
             run_turn(chat, self.client, tools,
                      self.store, lambda: self.events.put(('refresh', None)),
-                     (f'\nA faixa máxima configurada para subagentes é {self.max_subagent_tier}. '
+                     computer_note + (f'\nA faixa máxima configurada para subagentes é {self.max_subagent_tier}. '
                       'Não solicite faixas superiores; isso exige configuração explícita do usuário.\n'
                       if self.backend == 'openrouter' else backend_instructions)
                      + (ANALYSIS_INSTRUCTIONS if status_analysis else ''),

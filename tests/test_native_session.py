@@ -48,7 +48,9 @@ class Interrupted(Exception):
     pass
 def call(name, arguments):
     assistant([{'type': 'tool_use', 'id': 'toolu', 'name': 'mcp__centaur__' + name, 'input': arguments}])
-    text = rpc('tools/call', {'name': name, 'arguments': arguments})['content'][0]['text']
+    content = rpc('tools/call', {'name': name, 'arguments': arguments})['content']
+    text = content[0]['text']
+    log.write(json.dumps({'pid': os.getpid(), 'result': name, 'kinds': [block['type'] for block in content]}) + '\n'); log.flush()
     if text.startswith('Interrompida') and interrupted.wait(5):
         raise Interrupted
     return text
@@ -99,6 +101,13 @@ while True:
             stopped()
             continue
         final(f'{received}|{content}|{written}')
+    elif 'imagem' in text:
+        try:
+            seen = call('view_image', {'path': 'tela.png'})
+        except Interrupted:
+            stopped()
+            continue
+        final(f'{received}|viu')
     elif 'inválida' in text:
         final(f'{received}|' + call('read_file', {'path': 5}))
     else:
@@ -131,6 +140,9 @@ class NativeSessionTests(unittest.TestCase):
         self.tools = ProjectTools(self.root, lambda action: self.approvals.append(action) or True)
 
     def received(self):
+        return [entry for entry in self.all_entries() if 'text' in entry]
+
+    def all_entries(self):
         return [json.loads(line) for line in self.log.read_text().splitlines()]
 
     def turn(self, text, tools=None):
@@ -211,6 +223,34 @@ class NativeSessionTests(unittest.TestCase):
         self.assertIn('continue', log[1]['text'])
         self.assertEqual(len(native_session.SESSIONS), 1)
         self.assertEqual(self.chat['spend'].get('restarts'), 1)  # Só o reenvio sem cache conta; a abertura não.
+        self.assertEqual(self.chat['spend']['restart_reasons'], {'historico': 1})
+        self.assertIn('mensagem 1 de 2 mudou', self.chat['spend']['last_restart']['detail'])
+
+    def test_image_seen_with_view_image_rides_the_tool_result_without_restarting_the_session(self):
+        import base64
+        png = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==')
+        (self.root / 'tela.png').write_bytes(png)
+        # Sem depender do Pillow (extra opcional): a imagem entra na fila de entrega única como no view_image real.
+        def view(path, region=None):
+            self.tools.pending_images.append(('tela.png · 1×1 px', png))
+            return 'Imagem tela.png · 1×1 px: anexada à próxima decisão, uma única vez.'
+        self.tools.view_image = view
+        self.assertEqual(self.turn('veja a imagem'), '1|viu')
+        self.assertEqual(self.turn('e agora?'), '2|eco:e agora?')
+        entries = self.all_entries()
+        self.assertEqual(len({entry['pid'] for entry in entries}), 1)  # A mesma conversa nativa, sem reenvio.
+        self.assertEqual([entry['kinds'] for entry in entries if entry.get('result') == 'view_image'], [['text', 'image']])
+        self.assertNotIn('restarts', self.chat['spend'])
+        self.assertFalse(any('interrompido' in entry['text'] for entry in self.received()))
+
+    def test_changed_agents_md_is_recorded_as_the_restart_reason(self):
+        self.turn('primeira')
+        (self.root / 'AGENTS.md').write_text('# Regras novas\n')
+        self.turn('segunda')
+        self.assertEqual(self.chat['spend']['restart_reasons'], {'prompt': 1})
+        self.assertIn('system prompt', self.chat['spend']['last_restart']['detail'])
+        from centaur_cli.context import spend_label
+        self.assertIn('(system prompt mudou 1)', spend_label(self.chat['spend']))
 
     def test_invalid_call_is_answered_to_the_model_without_executing_anything(self):
         reply = self.turn('chamada inválida')

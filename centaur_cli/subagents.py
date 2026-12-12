@@ -47,6 +47,9 @@ DELEGATE_TASK = {
         },
     },
 }
+ESSENTIALS_PATH = '_internal/essentials/SKILL.md'
+ESSENTIALS_REPEAT = ('[Os critérios essenciais (_internal/essentials/SKILL.md) já estão no fim das suas instruções, '
+                     'na íntegra: use-os de lá. Reler o arquivo só repetiria o mesmo texto em todas as etapas seguintes.]')
 ESSENTIALS_NOTE = '\nCritérios essenciais (resumo de clean-code e da política de testes; valem como instrução desta task):\n'
 EXPLORE_TOOLS = frozenset(('read_file', 'list_files', 'glob', 'grep', 'read_skill', 'run_command', 'command_output'))
 EXPLORE_INSTRUCTIONS = ('\nVocê é executor de UMA task de leitura delegada pelo coordenador: investigue ou revise o que ela '
@@ -252,6 +255,9 @@ class SubagentTools:
     def execute(self, name, arguments):
         if self.lean and name not in {entry['function']['name'] for entry in self.definitions}:
             return 'Ferramenta indisponível em mode=explore: esta task é somente leitura.'
+        if (self.executor and not self.lean and name == 'read_skill' and isinstance(arguments, dict)
+                and str(arguments.get('path', '')).strip().lstrip('./') == ESSENTIALS_PATH):
+            return ESSENTIALS_REPEAT
         if name not in ('delegate_task', 'agent_status', 'send_agent_message', 'wait_agents', 'merge_agent_work') and not (self.executor and name == 'submit_report'):
             return self.base.execute(name, arguments)
         try:
@@ -429,6 +435,8 @@ class SubagentTools:
                             'modo, aceite e verificação: não leia clean-code, graphify/references/testing.md, implement/tdd '
                             'nem outras skills por rotina, só quando a task mandar ou num dos casos que os critérios listam; '
                             'cada skill lida é reenviada em todas as etapas seguintes. '
+                            'A task já traz o trecho da spec que vale para ela: não leia a spec inteira; se faltar algo, '
+                            'localize com grep só a seção da sua task. '
                             'Não crie uma bateria própria nem duplique a cobertura de outra task. '
                             'Pode delegar partes independentes, mantendo o limite global de seis executores '
                             'e a posse de arquivos. Consulte agent_status e send_agent_message para coordenar. '

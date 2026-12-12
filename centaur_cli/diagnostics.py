@@ -67,7 +67,26 @@ def collect(root, chat_id=None):
     return report
 
 
-def render(report):
+def restart_lines(spends):
+    """Reinícios sem cache do chat e dos subagentes: quantos, por quê e o último, sem conteúdo da conversa."""
+    from .context import RESTART_LABELS, restart_summary
+    spends = [(label, spend) for label, spend in spends if isinstance(spend, dict)]
+    total = sum(spend.get('restarts', 0) for _, spend in spends if type(spend.get('restarts')) is int)
+    if not total:
+        return ['Sessão nativa: nenhum reinício sem cache registrado.'] if spends else []
+    lines = [f'Sessão nativa: {total} reinício(s) sem cache · ' + (restart_summary([spend for _, spend in spends])
+                                                                  or 'motivos não registrados (versão anterior)')]
+    latest = max(((label, spend['last_restart']) for label, spend in spends if isinstance(spend.get('last_restart'), dict)),
+                 key=lambda item: item[1].get('at', 0), default=None)
+    if latest:
+        label, last = latest
+        when = time.strftime('%H:%M:%S', time.localtime(last['at'])) if number(last.get('at'), 10_000_000_000) else '?'
+        lines.append(f'  Último ({label}, {when}): {RESTART_LABELS.get(last.get("category"), last.get("category"))} — '
+                     f'{str(last.get("detail") or "")[:300]}')
+    return lines
+
+
+def render(report, spends=()):
     lines = [f'Diagnóstico local · Centaur {report["centaur_version"]}']
     for entry in report['sessions']:
         native = entry['native']
@@ -82,6 +101,7 @@ def render(report):
             lines.append('  Processo local: ' + ('existe; isso não prova progresso remoto' if native['process_exists'] else 'não encontrado'))
     if not report['sessions']:
         lines.append('Nenhum registro de execução nesta pasta.')
+    lines += restart_lines(spends)
     lines.append('Sem prompts, argumentos, logs brutos ou credenciais. centaur diagnose --json exporta este diagnóstico.')
     return '\n'.join(lines)
 
