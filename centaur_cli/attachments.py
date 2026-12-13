@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import stat
+import sys
 import tempfile
 
 MAX_FILE = 8 * 1024 * 1024
@@ -109,27 +110,68 @@ def prepare_file(root, path, client, model):
     return prepare_bytes(source.name, data, client, model)
 
 
+def portal_screenshot(timeout=60):
+    """Wayland: o compositor só entrega a tela pelo xdg-desktop-portal; XWayland devolve quadro preto."""
+    import secrets
+    from urllib.parse import unquote, urlparse
+    from jeepney import DBusAddress, MatchRule, message_bus, new_method_call
+    from jeepney.io.blocking import Proxy, open_dbus_connection
+    with open_dbus_connection(bus='SESSION') as connection:
+        token = 'centaur_' + secrets.token_hex(8)
+        sender = connection.unique_name[1:].replace('.', '_')
+        rule = MatchRule(type='signal', interface='org.freedesktop.portal.Request', member='Response',
+                         path=f'/org/freedesktop/portal/desktop/request/{sender}/{token}')
+        Proxy(message_bus, connection).AddMatch(rule)
+        with connection.filter(rule) as queue:
+            portal = DBusAddress('/org/freedesktop/portal/desktop', bus_name='org.freedesktop.portal.Desktop',
+                                 interface='org.freedesktop.portal.Screenshot')
+            connection.send_and_get_reply(new_method_call(portal, 'Screenshot', 'sa{sv}', (
+                '', {'handle_token': ('s', token), 'interactive': ('b', False)})))
+            code, results = connection.recv_until_filtered(queue, timeout=timeout).body
+    if code != 0:
+        raise RuntimeError('Captura recusada ou cancelada no diálogo do sistema.')
+    location = urlparse(results['uri'][1])
+    if location.scheme != 'file':
+        raise RuntimeError('Portal devolveu uma captura fora do disco local.')
+    path = Path(unquote(location.path))
+    try:
+        return path.read_bytes()
+    finally:
+        path.unlink(missing_ok=True)  # Arquivo criado pelo portal só para este pedido.
+
+
 def capture_screen(client, model):
     check_support(client, model, [{'kind': 'image'}])
+    wayland = sys.platform.startswith('linux') and bool(os.environ.get('WAYLAND_DISPLAY'))
     try:
-        import mss
         from PIL import Image
+        if wayland:
+            import jeepney  # noqa: F401
+        else:
+            import mss
     except ImportError:
-        raise RuntimeError('Capturas requerem: pip install "centaur-cli[attachments]" (ou pipx inject centaur-cli Pillow mss).') from None
+        raise RuntimeError('Capturas requerem: pip install "centaur-cli[attachments]" (ou pipx inject centaur-cli Pillow mss jeepney).') from None
     try:
-        with (getattr(mss, 'MSS', None) or mss.mss)() as desktop:
-            monitor = desktop.monitors[1]
-            if monitor['width'] * monitor['height'] > 25_000_000:
-                raise ValueError('Monitor excede 25 megapixels; anexe uma captura recortada.')
-            shot = desktop.grab(monitor)
-            image = Image.frombytes('RGB', shot.size, shot.rgb)
-            output = io.BytesIO()
-            image.save(output, format='PNG')
+        if wayland:
+            image = Image.open(io.BytesIO(portal_screenshot()))
+            if image.width * image.height > 25_000_000:
+                raise ValueError('Tela excede 25 megapixels; anexe uma captura recortada.')
+            image = image.convert('RGB')
+        else:
+            with (getattr(mss, 'MSS', None) or mss.mss)() as desktop:
+                monitor = desktop.monitors[1]
+                if monitor['width'] * monitor['height'] > 25_000_000:
+                    raise ValueError('Monitor excede 25 megapixels; anexe uma captura recortada.')
+                shot = desktop.grab(monitor)
+                image = Image.frombytes('RGB', shot.size, shot.rgb)
+        output = io.BytesIO()
+        image.save(output, format='PNG')
         return prepare_bytes('captura.png', output.getvalue(), client, model)
     except ValueError:
         raise
     except Exception as error:
-        raise RuntimeError('Captura indisponível. Confira a permissão de gravação de tela no macOS; no Linux use X11 ou anexe a captura salva pelo sistema.') from error
+        raise RuntimeError('Captura indisponível. Confira a permissão de gravação de tela no macOS; no Wayland, '
+                           'o xdg-desktop-portal precisa estar ativo; ou anexe a captura salva pelo sistema.') from error
 
 
 def attachment_directory(root, chat_id):
