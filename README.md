@@ -822,8 +822,11 @@ Instale a release com o extra visual, ou atualize a instalação por Git:
 ```bash
 pipx install --force 'centaur-cli[attachments] @ git+https://github.com/Dalistor/Centaur-Driven.git@cli-v0.10.8'
 # Se o Centaur já estiver atualizado e só faltarem as dependências:
-pipx inject centaur-cli Pillow mss
+pipx inject centaur-cli Pillow mss jeepney
 ```
+
+No Linux com Wayland, a captura passa pelo xdg-desktop-portal (o GNOME pode pedir permissão
+na primeira vez) e colar imagem do clipboard exige `wl-clipboard` (`sudo apt install wl-clipboard`).
 
 No campo de mensagem, **Ctrl+V cola uma imagem do clipboard**, texto ou arquivos
 copiados pelo gerenciador. Você também pode **arrastar um arquivo** ou colar seu caminho

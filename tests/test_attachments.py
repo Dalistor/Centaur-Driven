@@ -310,6 +310,21 @@ class AttachmentTests(unittest.TestCase):
         self.assertEqual(payload['plugins'], [{'id':'file-parser','pdf':{'engine':'native'}}])
         self.assertEqual(payload['messages'], messages)
 
+    def test_wayland_screenshot_uses_portal_instead_of_black_xwayland_frame(self):
+        try:
+            from PIL import Image
+        except ImportError:
+            self.skipTest('Pillow opcional; cobertura visual no job desktop com extra instalado.')
+        output = io.BytesIO()
+        Image.new('RGB', (40, 30), 'red').save(output, format='PNG')
+        # O portal é simulado: jeepney (extra só do Linux) não precisa estar instalado.
+        with patch.dict(os.environ, {'WAYLAND_DISPLAY': 'wayland-0'}), patch.object(a.sys, 'platform', 'linux'), \
+                patch.dict('sys.modules', {'jeepney': SimpleNamespace()}), \
+                patch.object(a, 'portal_screenshot', return_value=output.getvalue()) as portal:
+            image = a.capture_screen(Client(), 'visual')
+        portal.assert_called_once()
+        self.assertEqual(image['dimensions'], [40, 30])
+
     @unittest.skipUnless(os.environ.get('CENTAUR_TEST_DESKTOP') == '1', 'Desktop descartável opt-in')
     def test_single_screenshot_in_disposable_real_desktop(self):
         client = Client()
