@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.0 — 2026-12-26
+
+- `clean-code` (instruções e referências) embutida em `_internal/clean-code/` como reserva quando não há instalação própria.
+- `install.sh` instala Graphify e ai-memory 3.8.2 (`CENTAUR_COMPANIONS=none` pula).
+- Memória usável sem MCP por `ai-memory call`; adaptador do Graphify aceita `def`, `callers` e `section`.
+- `implement`, `tdd` e `run` reescritas de forma mais curta, com as mesmas regras e passos.
+
 ## 0.11.0 — 2026-12-25
 
 - Spec também precisa da aprovação do dev para ser executada. Ela ganha uma versão em linguagem simples

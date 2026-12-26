@@ -26,7 +26,7 @@ A indisponibilidade de uma capacidade não exige instalar a outra nem mudar o ba
 
 ## Graphify sob demanda
 
-Quando solicitado ou necessário à investigação, carregue a skill oficial e somente as referências pertinentes. Use o adaptador local para que os artefatos permaneçam em `.centaur/graphify/`:
+Quando solicitado ou necessário à investigação, prefira `def`, `callers`, `explain`, `affected` ou `path` antes de `query`, que é a consulta mais cara. A skill oficial só é necessária para extração semântica de documentos. Use o adaptador local para que os artefatos permaneçam em `.centaur/graphify/`:
 
 ```bash
 python3 /skill/graphify/scripts/graphify-local.py /projeto query "relação entre módulos" --budget 1500

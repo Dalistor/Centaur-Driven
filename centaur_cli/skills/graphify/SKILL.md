@@ -2,7 +2,7 @@
 name: graphify
 description: Consulta, inicializa ou atualiza Graphify sob demanda; cria mapas e perspectivas em .centaur/system. Não é pré-requisito das tarefas comuns.
 metadata:
-  version: 5.2.2
+  version: 5.3.0
   dependencies: graphify
   optional-dependencies: _internal/memory
 ---
@@ -26,11 +26,15 @@ Memória gravada não dispara indexação. Índice ausente ou desatualizado exig
 
 ## Dependência e caminhos
 
-Carregue a skill oficial `graphify` e suas referências pertinentes uma vez na sessão. Confira `graphify --version` e o help; referência local verificada: 0.9.65. O pacote é `graphifyy`. Instalação explícita: `uv tool install graphifyy` e `graphify install --platform agents` (Codex) ou `--platform claude`. Preserve uma cópia ativa por plataforma.
+O pacote é `graphifyy` (verificado: 0.9.133), instalado pelo `install.sh` do Centaur ou com `uv tool install graphifyy`. Consultas e `extract --code-only` usam só o adaptador abaixo. Carregue a skill oficial `graphify` (`graphify install --platform agents` ou `claude`) apenas para extração semântica de documentos; preserve uma cópia ativa por plataforma.
+
+**Economia:** responda com a consulta mais curta que baste, nesta ordem: `def NOME`, `callers NOME`, `explain`, `affected`, `path`. Use `query` só para pergunta aberta: a saída pode passar muito do `--budget`.
 
 **Todos os artefatos locais ficam em `.centaur/graphify/`.** Use o adaptador `scripts/graphify-local.py`, que define `GRAPHIFY_OUT` absoluto. Scripts Python da skill oficial também precisam receber esse ambiente antes de importar Graphify, e substituir seus caminhos literais `graphify-out/`. Não execute literalmente seus exemplos de geração na raiz.
 
 ```bash
+python3 /skill/graphify/scripts/graphify-local.py /projeto def nome_da_funcao
+python3 /skill/graphify/scripts/graphify-local.py /projeto callers nome_da_funcao
 python3 /skill/graphify/scripts/graphify-local.py /projeto query "Como estes módulos se relacionam?" --budget 1500
 python3 /skill/graphify/scripts/graphify-local.py /projeto path "Entrada" "Persistência"
 # Extração AST explicitamente solicitada; não cobre Markdown:

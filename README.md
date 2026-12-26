@@ -43,15 +43,15 @@ centaur /caminho/do/projeto
 ```
 
 O script baixa o wheel da release mais recente, confere o `SHA256SUMS` e instala em um ambiente
-isolado, sem sudo. `CENTAUR_VERSION=0.11.0` fixa a versão, `CENTAUR_EXTRAS=attachments,computer`
+isolado, sem sudo. `CENTAUR_VERSION=0.12.0` fixa a versão, `CENTAUR_EXTRAS=attachments,computer`
 inclui os extras e `CENTAUR_INSTALLER=pipx` escolhe o instalador. Executar de novo atualiza.
 
-A versão desta entrega é `0.11.0`. O workflow publica wheel, código-fonte e checksums na
-[release `cli-v0.11.0`](https://github.com/Dalistor/Centaur-Driven/releases/tag/cli-v0.11.0).
+A versão desta entrega é `0.12.0`. O workflow publica wheel, código-fonte e checksums na
+[release `cli-v0.12.0`](https://github.com/Dalistor/Centaur-Driven/releases/tag/cli-v0.12.0).
 Para instalar o wheel manualmente com pipx:
 
 ```bash
-pipx install https://github.com/Dalistor/Centaur-Driven/releases/download/cli-v0.11.0/centaur_cli-0.11.0-py3-none-any.whl
+pipx install https://github.com/Dalistor/Centaur-Driven/releases/download/cli-v0.12.0/centaur_cli-0.12.0-py3-none-any.whl
 centaur --version
 centaur /caminho/do/projeto
 ```
@@ -820,7 +820,7 @@ funcionam nas tasks delegadas e não dependem do modo de permissões.
 Instale a release com o extra visual, ou atualize a instalação por Git:
 
 ```bash
-pipx install --force 'centaur-cli[attachments] @ git+https://github.com/Dalistor/Centaur-Driven.git@cli-v0.11.0'
+pipx install --force 'centaur-cli[attachments] @ git+https://github.com/Dalistor/Centaur-Driven.git@cli-v0.12.0'
 # Se o Centaur já estiver atualizado e só faltarem as dependências:
 pipx inject centaur-cli Pillow mss jeepney
 ```
@@ -1147,7 +1147,7 @@ para carregar as instruções novas.
 
 Neste repositório de distribuição, `.centaur/` guarda somente o contexto local e fica fora do versionamento. Nos projetos que usam as skills, siga a política de versionamento das definições, specs e evidências descrita abaixo.
 
-Instale `clean-code` completo no mesmo diretório de skills, caso ausente; não copie apenas `SKILL.md`. Referência da integração: 3.2.0. Não é necessário instalar Graphify nem ai-memory para usar busca direta e registros em arquivos.
+Instale `clean-code` completo no mesmo diretório de skills, caso ausente; não copie apenas `SKILL.md`. Uma cópia das instruções e referências (4.0.0) vem embutida no CLI e só é usada quando não há instalação própria. O `install.sh` traz também o Graphify e o ai-memory (`CENTAUR_COMPANIONS=none` pula); nenhum dos dois é necessário para busca direta e registros em arquivos, e a memória só é ligada com `ai-memory setup`.
 
 ## Skills
 
