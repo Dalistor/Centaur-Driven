@@ -1,5 +1,10 @@
 # Changelog
 
+## Não lançado
+
+- `clean-code` (instruções e referências) embutida em `_internal/clean-code/` como reserva quando não há instalação própria.
+- `implement`, `tdd` e `run` reescritas de forma mais curta, com as mesmas regras e passos.
+
 ## 0.11.0 — 2026-12-25
 
 - Spec também precisa da aprovação do dev para ser executada. Ela ganha uma versão em linguagem simples

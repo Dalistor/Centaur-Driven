@@ -1147,7 +1147,7 @@ para carregar as instruções novas.
 
 Neste repositório de distribuição, `.centaur/` guarda somente o contexto local e fica fora do versionamento. Nos projetos que usam as skills, siga a política de versionamento das definições, specs e evidências descrita abaixo.
 
-Instale `clean-code` completo no mesmo diretório de skills, caso ausente; não copie apenas `SKILL.md`. Referência da integração: 3.2.0. Não é necessário instalar Graphify nem ai-memory para usar busca direta e registros em arquivos.
+Instale `clean-code` completo no mesmo diretório de skills, caso ausente; não copie apenas `SKILL.md`. Uma cópia das instruções e referências (4.0.0) vem embutida no CLI e só é usada quando não há instalação própria. Não é necessário instalar Graphify nem ai-memory para usar busca direta e registros em arquivos.
 
 ## Skills
 
