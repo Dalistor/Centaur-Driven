@@ -2,7 +2,7 @@
 name: memory
 description: Subskill interna chamada por outras skills para consultar e registrar memória, configurar ai-memory e migrar histórico sem apagar registros existentes.
 metadata:
-  version: 5.2.0
+  version: 5.3.0
   visibility: internal
   dependencies: ai-memory
 ---
@@ -27,10 +27,22 @@ Siga o [fluxo compartilhado de contexto](../../graphify/references/context.md#me
 
 Graphify é opcional e não é dependência desta subskill. Não consulte o grafo apenas para registrar uma mudança e não indexe após gravar memória. Histórico não prova que arquivos, símbolos ou comportamento ainda existem. Sem grafo, a chamadora usa busca e leitura direta; sem ai-memory configurado, preserve o backend `files`.
 
+## Sem ferramentas MCP (Centaur CLI)
+
+Quando `memory_query` não estiver entre as ferramentas, use o mesmo nome e argumentos pelo terminal (verificado: ai-memory 3.8.2), sem carregar o servidor MCP:
+
+```bash
+RUST_LOG=warn ai-memory call memory_query '{"workspace":"W","project":"P","query":"termo","limit":5}'
+RUST_LOG=warn ai-memory call memory_read_page '{"workspace":"W","project":"P","path":"centaur/changes/..."}'
+RUST_LOG=warn ai-memory call memory_write_page '{"workspace":"W","project":"P","path":"...","body":"# Título\n...","tier":"episodic","pinned":true,"tags":["centaur","implementation"]}'
+```
+
+O comando fala com o servidor pela rede: no sandbox sem rede, peça a execução fora dele (`outside_sandbox`), sujeita à aprovação do usuário. **Nunca rode `ai-memory call` sem o nome da ferramenta**: ele despeja todos os schemas (mais de 100 KB). Se o servidor não responder, informe e siga a regra de falhas do contrato; não o inicie por conta própria.
+
 ## Configurar
 
 1. Leia `AGENTS.md`, `.centaur/workspace.json` e a `.centaur/ai-memory/config.toml` aplicável. Reutilize servidor, cliente e identidade existentes. Não deduza workspace/projeto pelo nome da pasta nem altere outros projetos.
-2. Descubra as ferramentas MCP disponíveis e seus schemas. Para instalação via CLI, confira `ai-memory --version` e o help dos subcomandos. Referência verificada: **2.3.2**, commit `5157c6be10b5830d7adc7e29b0a4358c3ecbe6a2`; confira a documentação da versão em uso antes de adaptar comandos.
+2. Descubra as ferramentas MCP disponíveis e seus schemas. Para instalação via CLI, confira `ai-memory --version` e o help dos subcomandos. Referência verificada: **3.8.2** (consulta, leitura e escrita pelo terminal); confira a documentação da versão em uso antes de adaptar comandos.
 3. Se CLI/servidor estiverem ausentes e o pedido incluir instalação, siga o [guia oficial](https://github.com/akitaonrails/ai-memory/blob/main/docs/install.md) para a plataforma real. Não copie credenciais para o repositório. Sem instalação autorizada ou acesso, informe o componente faltante e mantenha o modo atual. O modo sem LLM não requer chave de provedor.
 4. No escopo de configuração autorizado, inspecione o resultado de `ai-memory install-mcp --client codex` antes de aplicar com `--apply`; para Claude Code, use `--client claude-code`. Preserve entradas existentes. Hooks são opcionais: somente se captura automática fizer parte do pedido, use `ai-memory install-hooks --agent codex` (ou `claude-code`) e depois `--apply`. Consulte as limitações de lifecycle da versão do cliente; instalar MCP não prova que hooks estão ativos.
 5. Obtenha os nomes exatos de workspace e projeto da configuração existente ou do usuário. Preserve a identidade e os demais campos da configuração. O caminho Centaur não depende da descoberta automática de `.ai-memory.toml`: leia a configuração e passe workspace/project explicitamente em cada chamada. Hooks de terceiros só podem ser ativados se suportarem essa identidade explícita, sem recriar arquivos na raiz. Se necessário, registre ambos em `.centaur/ai-memory/config.toml` e garanta a mesma identidade nos worktrees. Valide consulta no escopo explícito. Ao ativar registros, escreva uma página útil sobre a adoção, releia-a e confira o checkpoint; não use páginas fictícias como teste.

@@ -7,12 +7,14 @@
 #   CENTAUR_VERSION=0.11.0        instala uma versão específica (padrão: a release mais recente)
 #   CENTAUR_EXTRAS=attachments    extras do pacote, separados por vírgula (attachments, computer)
 #   CENTAUR_INSTALLER=pipx        força uv ou pipx (padrão: uv quando instalado, senão pipx)
+#   CENTAUR_COMPANIONS=none       não instala graphify e ai-memory (padrão: graphify,memory)
 #
 # O wheel é conferido contra o SHA256SUMS da release e instalado em um ambiente isolado
 # com uv ou pipx; nada é instalado com sudo nem no Python do sistema.
 set -eu
 
 REPO="Dalistor/Centaur-Driven"
+MEMORY_VERSION="3.8.2"
 BASE="https://github.com/$REPO/releases"
 
 fail() {
@@ -87,6 +89,35 @@ if [ "$installer" = uv ]; then
 else
     pipx install --force "$requirement"
 fi
+
+# Companheiros das skills: graphify (mapa do código) e ai-memory (memória histórica).
+# CENTAUR_COMPANIONS=none pula; uma falha aqui não desfaz a instalação do Centaur.
+# O ai-memory só é instalado: serviço, hooks e MCP dependem de você rodar "ai-memory setup".
+companions="${CENTAUR_COMPANIONS-graphify,memory}"
+case ",$companions," in
+    *,graphify,*)
+        if ! command -v graphify >/dev/null 2>&1; then
+            printf 'Instalando o Graphify…\n'
+            if [ "$installer" = uv ]; then
+                uv tool install --python '>=3.10' 'graphifyy>=0.9.133,<0.10' || printf 'Aviso: o Graphify não foi instalado.\n' >&2
+            else
+                pipx install 'graphifyy>=0.9.133,<0.10' || printf 'Aviso: o Graphify não foi instalado.\n' >&2
+            fi
+        fi ;;
+esac
+case ",$companions," in
+    *,memory,*)
+        if ! command -v ai-memory >/dev/null 2>&1 && [ ! -e "$HOME/.local/bin/ai-memory" ]; then
+            printf 'Instalando o ai-memory %s…\n' "$MEMORY_VERSION"
+            # O instalador oficial confere o SHA-256 do binário antes de desempacotar.
+            if curl -fsSL -o "$directory/ai-memory-install.sh" "https://github.com/akitaonrails/ai-memory/releases/download/v$MEMORY_VERSION/install.sh" \
+                && AI_MEMORY_VERSION="$MEMORY_VERSION" sh "$directory/ai-memory-install.sh"; then
+                printf 'Para ligar a memória, rode "ai-memory setup" (mostra o plano e pede confirmação).\n'
+            else
+                printf 'Aviso: o ai-memory não foi instalado.\n' >&2
+            fi
+        fi ;;
+esac
 
 found=$(command -v centaur 2>/dev/null || true)
 if [ -n "$found" ] && [ "$(centaur --version 2>/dev/null)" = "centaur $version" ]; then
