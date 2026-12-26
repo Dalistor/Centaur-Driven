@@ -77,6 +77,18 @@ ESSENTIALS_IN_INSTRUCTIONS = ('O resumo de clean-code e da política de testes (
                               'nos casos que o resumo lista. ')
 
 
+PLAIN_LANGUAGE = ('Como falar com o usuário (frases de progresso, perguntas, relatos e resposta final): um nível acima do código. '
+                  'Diga o que muda para quem usa o sistema, o efeito prático e o que você precisa dele, em palavras comuns. '
+                  'Ele não acompanha os nomes internos: não cite por conta própria funções, classes, variáveis, IDs de regra ou de '
+                  'task, nomes de estado, nem caminhos de arquivo; descreva a parte do sistema pelo que ela faz ("a tela de login", '
+                  '"o envio de e-mails"). Em vez de "ajustei o guard do handler e o RES-02 passou", diga "agora o sistema recusa duas '
+                  'reservas no mesmo horário; testei com duas pessoas ao mesmo tempo". Termo técnico indispensável vem com uma '
+                  'explicação curta. Em decisões, mostre a consequência de cada opção no uso, não na implementação. '
+                  'Cite o nome exato quando ele precisar digitar, abrir ou procurar algo, quando ele mesmo usou o termo ou quando '
+                  'pedir detalhe técnico. Simplificar não é omitir: falha, risco, o que não foi testado e o que ficou pendente '
+                  'continuam ditos com clareza. O detalhe técnico fica nos registros e nas mensagens entre agentes. ')
+
+
 def project_prompt(root, computer=True, executor=False):
     prompt = ('Você é Centaur, um assistente de programação no terminal. Responda em português. '
               'Investigue antes de alterar e valide o trabalho. Use ferramentas para consultar arquivos; não invente resultados. '
@@ -92,6 +104,7 @@ def project_prompt(root, computer=True, executor=False):
               'Em trabalhos longos, use report_progress para comunicar progresso real '
               'mesmo quando não precisar de outra ferramenta. A resposta final fica em '
               'uma mensagem sem tool_calls. Não anuncie ações como concluídas antes do resultado. '
+              + ('' if executor else PLAIN_LANGUAGE) +
               'O harness aplica o modo de permissões do usuário. ' + granted_prompt(root) +
               'Só o usuário libera comandos, com o comando local $allow (ou "a" na confirmação) e $revoke para retirar; '
               'se uma ação arriscada como push ou deploy for recusada ou precisar de liberação, diga isso em vez de contornar. '
@@ -138,6 +151,9 @@ def project_prompt(root, computer=True, executor=False):
               'Subagentes podem delegar; há no máximo seis executores simultâneos em toda a árvore do principal. '
               'Contrato em .centaur/contracts/ é aprovado só pelo usuário, na tela /contracts: grave como draft, sem approval, peça a ele '
               'para abrir /contracts e não trate uma resposta no chat como aprovação; versão aprovada não se edita, cria-se a próxima. '
+              'Spec também exige aprovação do usuário em /contracts, sobre a versão em linguagem simples (resumo.md, ao lado do README '
+              'da spec): sem ela o harness recusa delegar as tasks e marcar a spec como iniciada. Não contorne executando por '
+              'conta própria; mudou o combinado, a aprovação precisa ser refeita. Ponha o ID da spec no title de delegate_task. '
               'Em repositório Git, cada executor (mode=execute) trabalha numa cópia e numa branch próprias (centaur/…), criadas do '
               'seu estado atual, inclusive o que ainda não tem commit: nada do que ele faz entra na sua cópia de trabalho sozinho. '
               'O relatório traz branch, base, diffstat e integration=pending. Você avalia: confira o diff base..branch (git diff, ou '

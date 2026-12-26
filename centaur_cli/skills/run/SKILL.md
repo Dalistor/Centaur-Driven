@@ -2,7 +2,7 @@
 name: run
 description: Coordena uma spec por execução pelo terminal, com posse explícita, execução adaptativa, evidências e integração conforme autorização.
 metadata:
-  version: 5.7.0
+  version: 5.8.0
   dependencies: clean-code
   optional-dependencies: graphify, _internal/memory
 ---
@@ -32,6 +32,10 @@ Se a spec referencia versão superada, comparar mudanças e replanejar com rastr
 ## Passo 2 — Delimitar autonomia e a próxima entrega
 
 Confirmar contrato aprovado, lacunas materiais resolvidas e dependências necessárias integradas no checkout. Rodar `validate-lifecycle.py`; corrigir referências ausentes/ciclos antes das tasks afetadas. Apresentar comportamento da entrega, impacto previsto, verificações e eventuais decisões humanas. Autorização já presente permite prosseguir sem confirmação repetida. No terminal Centaur, contrato em rascunho não é liberado por mensagem no chat: o dev aprova na tela `/contracts`, e a execução só começa com o arquivo `approved`.
+
+**A spec também precisa da aprovação do dev**, sobre a versão em linguagem simples (`resumo.md`). No terminal Centaur ela é dada em `/contracts`; sem ela o harness recusa delegar as tasks e iniciar a spec. Se faltar o resumo, escreva-o pela skill spec e peça a leitura; não execute por outro caminho. Em outros clientes, exija um sim explícito ao resumo. Ajustes de tasks dentro do combinado não pedem nova aprovação e vão em "Diferença entre plano e resultado"; mudança em objetivo, regras, impacto, autonomia ou validação para a parte afetada até o dev aprovar de novo.
+
+Fale com o dev conforme [como falar com o dev](../graphify/references/shared.md): traduza relatórios de executores em efeito prático, sem repassar IDs, arquivos ou termos internos.
 
 Replanejar detalhes técnicos dentro dos limites delegados, registrando motivo e diff do plano; não alterar critérios de aceite ou limites. Pedido adicional dentro do contrato pode virar nova task documentada; fora dele, preparar proposta de contrato pela spec e pedir somente a decisão material ainda não autorizada. Não responder a toda descoberta com recusa ou recomeço.
 

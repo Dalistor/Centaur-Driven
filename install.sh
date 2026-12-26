@@ -4,7 +4,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/Dalistor/Centaur-Driven/main/install.sh | sh
 #
 # Variáveis opcionais:
-#   CENTAUR_VERSION=0.10.8        instala uma versão específica (padrão: a release mais recente)
+#   CENTAUR_VERSION=0.11.0        instala uma versão específica (padrão: a release mais recente)
 #   CENTAUR_EXTRAS=attachments    extras do pacote, separados por vírgula (attachments, computer)
 #   CENTAUR_INSTALLER=pipx        força uv ou pipx (padrão: uv quando instalado, senão pipx)
 #

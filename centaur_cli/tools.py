@@ -500,7 +500,7 @@ class ProjectTools:
             raise ValueError(f'{relative} está fora dos arquivos de posse desta task; outro agente pode estar '
                              'trabalhando nele. Relate a necessidade ao coordenador em vez de alterar.')
         from .contracts import guard
-        guard(relative, before, content)
+        guard(self.root, relative, before, content)
         state = self.file_state(path) if whole and path.is_file() else None
         if state and state[1]:
             # Regravar por cima do que não se viu apaga trabalho do usuário ou de outro agente.

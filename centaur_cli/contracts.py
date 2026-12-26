@@ -1,4 +1,4 @@
-"""Contratos, specs e registros de implementação: leitura formatada e aprovação registrada pelo dev."""
+"""Contratos, specs e registros de implementação: leitura formatada e aprovação de contratos e specs pelo dev."""
 
 from datetime import datetime, timezone
 import getpass
@@ -11,12 +11,14 @@ import textwrap
 from uuid import uuid4
 
 from .conversation import TranscriptLine
+from . import specs
 
 # A referência de uma aprovação feita na tela carrega o hash do conteúdo aprovado: qualquer mudança depois a invalida.
-SEAL = 'centaur-tui:sha256:'
+SEAL = specs.SEAL
 KINDS = {'contract': 'CONTRATOS', 'spec': 'SPECS', 'implement': 'IMPLEMENTAÇÕES'}
 STATES = {'draft': '● aguarda aprovação', 'approved': '✓ aprovado', 'unsealed': '! aprovação não conferida',
-          'retired': '○ retirado', 'invalid': '! inválido'}
+          'retired': '○ retirado', 'invalid': '! inválido', 'closed': '○ encerrada'}
+WAITING = specs.WAITING
 KNOWN = ('schema', 'id', 'version', 'title', 'scope', 'status', 'intent', 'extends', 'boundaries', 'autonomy',
          'decisions', 'rules', 'approval')
 IMPLEMENT_LIMIT = 40
@@ -54,8 +56,9 @@ def parsed(text):
     return data if isinstance(data, dict) else None
 
 
-def guard(relative, before, content):
-    """Recusa o que só o dev pode fazer: aprovar um contrato e alterar uma versão aprovada."""
+def guard(root, relative, before, content):
+    """Recusa o que só o dev pode fazer: aprovar contrato ou spec, alterar versão aprovada e iniciar spec sem aprovação."""
+    specs.guard(root, relative, before, content)
     if not is_contract(relative):
         return
     if (parsed(before) or {}).get('status') == 'approved':
@@ -75,18 +78,53 @@ def author(root):
     return name or getpass.getuser()
 
 
+def obstacle(root, document):
+    """Por que este documento não pode ser aprovado agora; vazio quando pode."""
+    if document['kind'] not in ('contract', 'spec'):
+        return 'registros de implementação não têm aprovação'
+    if document['state'] not in WAITING:
+        return 'não está aguardando aprovação (' + STATES.get(document['state'], document['state']).lstrip('✓○! ') + ')'
+    data = document['data']
+    if document['kind'] == 'spec':
+        if not data['summary'].strip():
+            return 'falta a versão em linguagem simples desta spec; peça à IA com E'
+        contract = specs.contract_path(root, data['plan'])
+        if contract and state(read_contract(contract)) != 'approved':
+            return f'aprove antes o contrato {contract.parent.name} v{version_of(contract)}, que define as regras desta spec'
+        return ''
+    if data.get('decisions'):
+        return f'há {len(data["decisions"])} decisão(ões) aberta(s); peça à IA para resolvê-las com E'
+    if not data.get('rules') or not str(data.get('title', '')).strip():
+        return 'contrato sem título ou sem regras'
+    return ''
+
+
+def read_contract(path):
+    try:
+        return parsed(path.read_text(encoding='utf-8'))
+    except (OSError, UnicodeError):
+        return None
+
+
+def reading(document):
+    """Identifica o conteúdo que o dev tem na tela, para não aprovar outro que o substituiu."""
+    data = document['data']
+    if document['kind'] == 'spec':
+        return specs.fingerprint(document['label'], data['plan'], data['summary'])
+    return fingerprint(data) if data else ''
+
+
 def approve(root, document):
-    """Registra a aprovação do dev no arquivo do contrato; devolve o contrato aprovado."""
+    """Registra a aprovação do dev e devolve os dados dela."""
+    reason = obstacle(root, document)
+    if reason:
+        raise ValueError(reason)
+    if document['kind'] == 'spec':
+        return specs.approve(document, author(root))
     path = Path(document['path'])
     data = parsed(path.read_text(encoding='utf-8'))
-    if state(data) not in ('draft', 'unsealed'):
-        raise ValueError('só um rascunho, ou uma aprovação não conferida, pode ser aprovado')
     if fingerprint(data) != fingerprint(document['data']):
         raise ValueError('o contrato mudou depois que você o abriu; releia antes de aprovar')
-    if data.get('decisions'):
-        raise ValueError(f'há {len(data["decisions"])} decisão(ões) aberta(s); peça à IA para resolvê-las com E')
-    if not data.get('rules') or not str(data.get('title', '')).strip():
-        raise ValueError('contrato sem título ou sem regras')
     data['status'] = 'approved'
     data['approval'] = {'by': author(root), 'at': datetime.now(timezone.utc).isoformat(timespec='seconds'),
                         'reference': SEAL + fingerprint(data)}
@@ -128,11 +166,7 @@ def documents(root):
                           'state': current, 'label': f'{directory.name} v{version_of(path)}',
                           'title': str((data or {}).get('title') or directory.name),
                           'previous': next((earlier for _, earlier in reversed(loaded[:index]) if earlier), None)})
-    from .status import snapshot
-    for spec in snapshot(root).get('specs', {}).values():
-        path = root / spec['path']
-        found.append({'kind': 'spec', 'path': path, 'relative': spec['path'], 'data': None, 'state': spec['status'],
-                      'label': spec['id'], 'title': spec['title'], 'previous': None})
+    found += specs.documents(root)
     records = sorted((root / '.centaur' / 'implements').glob('*/README.md'), reverse=True)[:IMPLEMENT_LIMIT]
     for path in records:
         try:
@@ -143,11 +177,11 @@ def documents(root):
                       'state': '', 'label': path.parent.name, 'title': heading.group(1).strip() if heading else path.parent.name,
                       'previous': None})
     order = {'draft': 0, 'unsealed': 0, 'invalid': 1}
-    return sorted(found, key=lambda item: (list(KINDS).index(item['kind']), order.get(item['state'], 2) if item['kind'] == 'contract' else 0))
+    return sorted(found, key=lambda item: (list(KINDS).index(item['kind']), order.get(item['state'], 2)))
 
 
 def pending(root):
-    return sum(item['kind'] == 'contract' and item['state'] in ('draft', 'unsealed') for item in documents(root))
+    return sum(item['state'] in WAITING for item in documents(root))
 
 
 def changes(previous, current):
@@ -167,8 +201,8 @@ def changes(previous, current):
     return ' · '.join(part for part in parts if part) or 'sem diferença de regras ou cláusulas', marks
 
 
-def render(document, width):
-    """Linhas prontas para a tela: o contrato como documento, não como JSON."""
+def render(document, width, technical=False):
+    """Linhas prontas para a tela: o contrato como documento, não como JSON; a spec pelo resumo, salvo `technical`."""
     width = max(20, width)
     lines = []
 
@@ -187,6 +221,20 @@ def render(document, width):
         for item in items:
             add(item if isinstance(item, str) else json.dumps(item, ensure_ascii=False), 'text', '  · ', '    ')
 
+    if document['kind'] == 'spec':
+        from .markdown import render as render_markdown
+        plan, summary, current = document['data']['plan'], document['data']['summary'], document['state']
+        add(f'{document["label"]} · {STATES[current]} · andamento: {document["progress"]}', 'warning' if current in WAITING else 'ok')
+        if current == 'unsealed':
+            add('O combinado mudou depois da sua aprovação. Leia de novo e use A para aprovar.', 'warning')
+        if not summary.strip():
+            add('Ainda não há versão em linguagem simples; E pede à IA. Abaixo, o plano técnico.', 'warning')
+        elif technical:
+            add('Plano técnico, usado pela IA · T volta à versão simples', 'muted')
+        else:
+            add('T mostra o plano técnico', 'muted')
+        add()
+        return lines + list(render_markdown(plan if technical or not summary.strip() else summary, width, 'text', ''))
     if document['kind'] != 'contract':
         try:
             body = Path(document['path']).read_text(encoding='utf-8')
@@ -247,6 +295,11 @@ def render(document, width):
 
 def edit_request(document):
     """Início do pedido de edição que vai para o campo de mensagem; o dev completa com o que quer mudar."""
+    if document['kind'] == 'spec':
+        if not document['data']['summary'].strip():
+            return (f'$spec Escreva a versão em linguagem simples ({specs.SUMMARY}) da spec {document["label"]} '
+                    f'({document["relative"]}), sem mudar o plano. ')
+        return f'$spec Edite a spec {document["label"]} ({document["relative"]}) e a versão em linguagem simples dela. Alteração: '
     if document['kind'] != 'contract' or document['data'] is None:
         return f'Edite {document["relative"]}. Alteração: '
     data = document['data']

@@ -1,7 +1,13 @@
 # Changelog
 
-## Não lançado
+## 0.11.0 — 2026-12-25
 
+- Spec também precisa da aprovação do dev para ser executada. Ela ganha uma versão em linguagem simples
+  (`resumo.md`), que é o que a tela `/contracts` mostra e `A` aprova; `T` alterna com o plano técnico.
+  Sem aprovação, `$run` abre a leitura em vez de começar e o CLI recusa delegar as tasks ou marcar a
+  spec como iniciada. Mudou o combinado, a aprovação é refeita. Specs em andamento também precisam dela.
+- Conversa um nível acima do código: progresso, perguntas e relatos descrevem o efeito para quem usa, sem
+  nomes de função, arquivo, regra ou estado interno, salvo quando o dev precisa deles ou pede.
 - Origem das mensagens explícita para o modelo, no estilo do Grok Build: a fala do usuário chega
   sempre dentro de `<user_query>`, e um turno sem essa marca não é ele. Relatório ou recado de
   subagente que chega durante um lote de ferramentas segue dentro do último resultado do lote, em

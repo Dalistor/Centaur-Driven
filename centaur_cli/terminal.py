@@ -27,7 +27,7 @@ from .speed import validate_speed, fast_supported
 from .native_usage import BalanceUnavailable
 from .completion import SkillCompletion, canonical, help_text, unknown_command
 from . import skill_catalog
-from . import contracts
+from . import contracts, specs
 from .conversation import TranscriptLine, generate_title, tool_activity
 from .markdown import render as render_markdown
 from .tools import ProjectTools
@@ -141,8 +141,9 @@ class Terminal:
         self.registry = SessionRegistry(root)
         self.computer_control = ComputerControl(root, self.chat["id"])
         self.browser_mode = 'chats'
-        # Tela de contratos: documentos listados, seleção, rolagem da leitura e aprovação aguardando confirmação.
-        self.review = {'documents': [], 'selected': 0, 'scroll': 0, 'reading': False, 'confirm': False}
+        # Tela de contratos: documentos listados, seleção, rolagem da leitura, plano técnico da spec no lugar do
+        # resumo e conteúdo cuja aprovação aguarda confirmação.
+        self.review = {'documents': [], 'selected': 0, 'scroll': 0, 'reading': False, 'technical': False, 'confirm': None}
         self.agent_preview = None
         self.active_agents = []
         self.agent_tree = AgentTree([self.chat])
@@ -679,6 +680,8 @@ class Terminal:
         if unknown_command(command):
             self.notice = unknown_command(command)  # Um comando digitado errado não vira pedido ao modelo.
             return
+        if self.hold_run(command):
+            return
         try:
             check_support(self.client, self.chat['model'], self.pending_attachments)
             attachments = persist(self.root, self.chat['id'], self.pending_attachments) if self.pending_attachments else []
@@ -733,6 +736,8 @@ class Terminal:
                 return
         if unknown_command(command):
             self.notice = unknown_command(command)
+            return
+        if self.hold_run(command):
             return
         try:
             check_support(self.client, self.chat['model'], self.pending_attachments)
@@ -1461,7 +1466,7 @@ class Terminal:
                     except (OSError, ValueError):
                         awaiting = 0
                     if awaiting:
-                        self.notice = f'{awaiting} contrato(s) aguardando sua aprovação · /contracts abre a leitura.'
+                        self.notice = f'{awaiting} documento(s) aguardando sua aprovação · /contracts abre a leitura.'
             elif kind == 'agent_update':
                 if not self.busy and not self.cancel_event.is_set() and self.agent_group and self.agent_group.receive(self.chat['id']):
                     if self.agent_group.wake_ready(self.chat['id']):
@@ -1893,10 +1898,21 @@ class Terminal:
         self.browser_mode = mode
         self.agent_preview = None
         self.selected = 0
-        self.review.update(selected=0, scroll=0, reading=False, confirm=False)
+        self.review.update(selected=0, scroll=0, reading=False, technical=False, confirm=None)
         self.housekeeping()
         self.chats = []
         self.refresh_browser()
+
+    def hold_run(self, command):
+        """Execução de spec sem aprovação abre a leitura dela; o pedido continua no campo, para enviar depois de aprovar."""
+        blocked = specs.waiting_run(self.root, command)
+        if not blocked:
+            return False
+        self.open_chats('contracts')
+        self.review['selected'] = next(index for index, item in enumerate(self.review['documents'])
+                                       if item['relative'] == blocked['relative'])
+        self.notice = f'Não iniciada: {blocked["label"]} precisa da sua aprovação. Leia e use A para aprovar.'
+        return True
 
     def compose(self, text, cursor=None):
         """Fecha a tela e deixa um pedido começado no campo de mensagem, para o dev completar e enviar."""
@@ -1908,18 +1924,29 @@ class Terminal:
         review = self.review
         items = review['documents']
         chosen = items[review['selected']] if items else None
-        confirming, review['confirm'] = review['confirm'], False
+        confirming, review['confirm'] = review['confirm'], None
         if confirming and key in ('y', 'Y', 's', 'S') and chosen:
+            if confirming != contracts.reading(chosen):
+                self.notice = 'Não aprovado: o conteúdo mudou agora há pouco; releia antes de aprovar.'
+                return
             try:
-                data = contracts.approve(self.root, chosen)
+                approved = contracts.approve(self.root, chosen)
             except (OSError, ValueError) as error:
                 self.notice = 'Não aprovado: ' + str(error)
                 return
             self.refresh_browser()
-            self.notice = f'Contrato {data["id"]} v{data["version"]} aprovado por {data["approval"]["by"]}.'
+            if chosen['kind'] == 'spec':
+                self.notice = f'Spec {chosen["label"]} aprovada por {approved["by"]}.'
+                if not self.draft:
+                    self.draft = f'$run {chosen["label"]}'
+                    self.cursor = len(self.draft)
+                if self.draft.startswith(('$run', '/run')):
+                    self.notice += ' Esc volta ao chat; Enter lá inicia a execução.'
+                return
+            self.notice = f'Contrato {approved["id"]} v{approved["version"]} aprovado por {approved["approval"]["by"]}.'
             if not self.draft:
                 # A IA só sabe da aprovação quando o dev disser: a mensagem fica pronta no campo, sem ser enviada.
-                self.draft = f'Aprovei o contrato {data["id"]} v{data["version"]} na tela /contracts; pode seguir com ele.'
+                self.draft = f'Aprovei o contrato {approved["id"]} v{approved["version"]} na tela /contracts; pode seguir com ele.'
                 self.cursor = len(self.draft)
         elif confirming:
             self.notice = 'Aprovação cancelada.'
@@ -1948,16 +1975,16 @@ class Terminal:
             self.notice = 'Preencha o escopo e envie: a IA escreve o contrato dentro dele, em rascunho.'
         elif key in ('e', 'E') and chosen:
             self.compose(contracts.edit_request(chosen))
-            self.notice = 'Diga o que mudar e envie · versão aprovada não é editada: a IA cria a próxima, em rascunho.'
+            self.notice = ('Diga o que mudar e envie · depois da mudança, a spec pede nova aprovação.' if chosen['kind'] == 'spec' else
+                           'Diga o que mudar e envie · versão aprovada não é editada: a IA cria a próxima, em rascunho.')
+        elif key in ('t', 'T') and chosen and chosen['kind'] == 'spec':
+            review['technical'], review['scroll'] = not review['technical'], 0
         elif key in ('a', 'A') and chosen:
-            if chosen['kind'] != 'contract':
-                self.notice = 'Não se aprova por aqui: só contratos têm aprovação.'
-            elif chosen['state'] not in ('draft', 'unsealed'):
-                self.notice = 'Não há o que aprovar: ' + contracts.STATES.get(chosen['state'], chosen['state']).lstrip('✓○! ') + '.'
-            elif (chosen['data'] or {}).get('decisions'):
-                self.notice = f'Não aprovado: {len(chosen["data"]["decisions"])} decisão(ões) aberta(s); E pede à IA para resolver.'
+            reason = contracts.obstacle(self.root, chosen)
+            if reason:
+                self.notice = f'Não aprovado: {reason}.'
             else:
-                review['confirm'] = True
+                review['confirm'] = contracts.reading(chosen)
                 self.notice = f'Aprovar {chosen["label"]} · {chosen["title"][:40]}? y confirma · outra tecla cancela.'
 
     def handle_browser(self, key):

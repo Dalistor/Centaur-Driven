@@ -43,15 +43,15 @@ centaur /caminho/do/projeto
 ```
 
 O script baixa o wheel da release mais recente, confere o `SHA256SUMS` e instala em um ambiente
-isolado, sem sudo. `CENTAUR_VERSION=0.10.8` fixa a versão, `CENTAUR_EXTRAS=attachments,computer`
+isolado, sem sudo. `CENTAUR_VERSION=0.11.0` fixa a versão, `CENTAUR_EXTRAS=attachments,computer`
 inclui os extras e `CENTAUR_INSTALLER=pipx` escolhe o instalador. Executar de novo atualiza.
 
-A versão desta entrega é `0.10.8`. O workflow publica wheel, código-fonte e checksums na
-[release `cli-v0.10.8`](https://github.com/Dalistor/Centaur-Driven/releases/tag/cli-v0.10.8).
+A versão desta entrega é `0.11.0`. O workflow publica wheel, código-fonte e checksums na
+[release `cli-v0.11.0`](https://github.com/Dalistor/Centaur-Driven/releases/tag/cli-v0.11.0).
 Para instalar o wheel manualmente com pipx:
 
 ```bash
-pipx install https://github.com/Dalistor/Centaur-Driven/releases/download/cli-v0.10.8/centaur_cli-0.10.8-py3-none-any.whl
+pipx install https://github.com/Dalistor/Centaur-Driven/releases/download/cli-v0.11.0/centaur_cli-0.11.0-py3-none-any.whl
 centaur --version
 centaur /caminho/do/projeto
 ```
@@ -278,7 +278,7 @@ o cursor no rascunho multilinha; PgUp/PgDn e o mouse continuam rolando a convers
 | `/help` | Listar comandos locais, atalhos e skills no fim da conversa, sem chamar o modelo; funciona durante a execução e `/help` de novo fecha. |
 | `/` | Autocomplete dos comandos locais com descrição, no início da mensagem. Todo comando local atende por `/nome`; as formas `$nome` continuam aceitas. Um `/comando` digitado errado não é enviado ao modelo: o rodapé sugere o mais próximo. |
 | Branch por subagente | Em repositório Git, cada subagente que altera arquivos trabalha numa cópia e numa branch próprias (`centaur/<id>-<título>`), criadas do estado atual, inclusive o que não tem commit. O coordenador revisa o diff e integra com `merge_agent_work` (merge de três vias na cópia de trabalho, sem commit); conflito não altera nada. Branches não integradas ficam no repositório para inspeção. Fora do Git, ou abrindo uma subpasta do repositório, o subagente altera a pasta diretamente, como antes. |
-| `/contracts` | Tela de leitura de contratos, specs e implementações, já formatados (regras, aceites, limites, autonomia, decisões abertas e o que mudou desde a versão anterior). `A` aprova o contrato selecionado, e é o único jeito de aprovar: as ferramentas do agente recusam gravar `approved` e alterar versão aprovada. `E` leva ao campo de mensagem um pedido de edição daquele documento; `N` começa um contrato novo a partir do escopo que você escrever. Tab alterna com chats e agentes. |
+| `/contracts` | Tela para ler e aprovar contratos e specs, e ler implementações. A spec aparece na versão em linguagem simples (`resumo.md`); `T` alterna com o plano técnico. `A` aprova o contrato ou a spec selecionada, e é o único jeito de aprovar: as ferramentas de arquivo do agente recusam gravar a aprovação e alterar versão aprovada de contrato. `E` leva ao campo de mensagem um pedido de edição daquele documento; `N` começa um contrato novo a partir do escopo que você escrever. Tab alterna com chats e agentes. |
 | X no menu de agentes | Interromper só o subagente selecionado (e os que ele delegou); o coordenador e os demais continuam e recebem o aviso. Ctrl+C continua parando a árvore inteira. |
 | `Shift+←` ou `/chats` | Abrir os chats salvos da pasta, inclusive durante uma resposta. `←` e `→` editam a mensagem. |
 | `↑` / `↓` e Enter no menu | Selecionar e abrir um chat; outras sessões deste processo continuam trabalhando. |
@@ -820,7 +820,7 @@ funcionam nas tasks delegadas e não dependem do modo de permissões.
 Instale a release com o extra visual, ou atualize a instalação por Git:
 
 ```bash
-pipx install --force 'centaur-cli[attachments] @ git+https://github.com/Dalistor/Centaur-Driven.git@cli-v0.10.8'
+pipx install --force 'centaur-cli[attachments] @ git+https://github.com/Dalistor/Centaur-Driven.git@cli-v0.11.0'
 # Se o Centaur já estiver atualizado e só faltarem as dependências:
 pipx inject centaur-cli Pillow mss jeepney
 ```
@@ -1101,6 +1101,12 @@ $spec Planeje a busca e a exportação como entregas independentes
 $run master/0001
 $check Qual o estado das specs e o próximo passo?
 ```
+
+A spec só é executada depois da sua aprovação em `/contracts`: aprove o contrato e depois a spec, lendo a
+versão em linguagem simples. Sem isso, `$run` abre a tela de leitura em vez de começar, e o CLI recusa
+delegar as tasks e marcar a spec como iniciada. Se objetivo, regras, impacto ou o resumo mudarem depois,
+a aprovação precisa ser refeita; ajustes na divisão de tasks não. Specs que já estavam em andamento
+também precisam de resumo e aprovação para continuar. Comandos de shell não passam por essa trava.
 
 Essas são instruções para as skills dentro da sessão de IA, aceitas no chat do CLI e em clientes
 com as skills instaladas; não são comandos executáveis do shell. Também é possível pedir:

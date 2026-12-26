@@ -2,7 +2,7 @@
 name: spec
 description: Define ou evolui contratos de comportamento, limites e autonomia; planeja entregas verticais pequenas com critérios de aceite, rastreabilidade e próximos passos.
 metadata:
-  version: 5.3.1
+  version: 5.4.0
   dependencies: clean-code
   optional-dependencies: graphify, _internal/memory
 ---
@@ -113,9 +113,40 @@ O ciclo normativo define o estado. Checkboxes não concluem a spec: exigir aceit
 
 Criar/atualizar `specs/index.md` apenas no escopo correspondente, sob a reserva do índice definida no contrato de equipe e sem apagar histórico. Releia o índice após adquirir a reserva para preservar specs criadas por outra sessão. Demandas entre módulos podem usar mestre e filhas com IDs e critérios de integração recíprocos, sem duplicar tasks. Não criar hierarquia de specs quando uma entrega pequena em master bastar.
 
+### Versão em linguagem simples — obrigatória
+
+Ao lado do README de cada spec, escreva `resumo.md`: é o que o dev lê e aprova; o README é o plano técnico usado pela IA. Escreva para quem conhece o produto e não o código, em até uma página:
+
+```markdown
+# [O que muda, em uma frase]
+
+## O que você vai ver de diferente
+[Antes e depois, do ponto de vista de quem usa]
+
+## Como vai funcionar
+[Situações concretas: "quando a pessoa faz X, acontece Y", inclusive quando dá errado]
+
+## O que não muda
+[O que fica igual e o que ficou de fora]
+
+## Riscos e cuidados
+[O que pode ser afetado, dados envolvidos, se dá para voltar atrás]
+
+## Como conferir que ficou pronto
+[Passos que o próprio dev pode fazer]
+```
+
+Siga [como falar com o dev](../graphify/references/shared.md): sem IDs de regra ou task, nomes de função, arquivo ou estado interno. O resumo não pode prometer mais nem esconder nada do plano: limite, custo, risco ou perda de dado relevante no README aparece nele em palavras comuns. Mudou o plano combinado, atualize os dois.
+
+### Aprovação da spec — obrigatória para executar
+
+A spec nasce `Pendente` e só pode ser executada depois que o dev aprovar o resumo. A aprovação cobre o resumo, contrato, regras, objetivo, impacto previsto, autonomia/decisões e validação/integração; mudar qualquer um deles pede nova aprovação. Divisão em tasks, checklist, status e a seção de diferenças podem evoluir na execução.
+
+No terminal Centaur, o dev aprova na tela `/contracts`, primeiro o contrato e depois a spec. O agente não grava `spec-approval.json`. Em outros clientes, apresente o resumo na conversa e aguarde um sim explícito a ele antes de executar; registre autor, data e referência em "Autonomia e decisões".
+
 ## Passo 6 — Validar registros e entregar direção
 
-Rodar `validate-lifecycle.py` e corrigir estrutura inválida; rascunho legítimo não é aprovação. Documentação e evidências são consultadas diretamente pelos arquivos; Graphify é usado somente sob demanda. Entregar uma lista curta com ID, objetivo e próxima ação de cada spec criada, links para os planos e somente as decisões humanas pendentes. Não reproduzir templates, contratos ou todas as tasks na conversa. O planejamento não executa nem publica a entrega.
+Rodar `validate-lifecycle.py` e corrigir estrutura inválida; rascunho legítimo não é aprovação. Documentação e evidências são consultadas diretamente pelos arquivos; Graphify é usado somente sob demanda. Entregar, em linguagem simples, uma lista curta com o que cada spec criada vai mudar, seu ID, a próxima ação (ler e aprovar em `/contracts`) e somente as decisões humanas pendentes. Não reproduzir templates, contratos ou todas as tasks na conversa. O planejamento não executa nem publica a entrega.
 
 ## Fluxo de caso de uso
 

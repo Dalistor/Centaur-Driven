@@ -13,6 +13,22 @@ As instruções do usuário e do projeto prevalecem. Abra cada referência quand
 
 Por rotina, aplique o [resumo essencial](../../_internal/essentials/SKILL.md) (código, testes e contexto), lido uma vez por conversa; ele diz quando abrir a dependência completa e qual referência. A `clean-code` inteira fica no contexto e é reenviada a cada passo, por isso não a carregue sem um desses motivos. No Centaur CLI, leia `clean-code/SKILL.md` com `read_skill` e resolva as referências pelo mesmo prefixo (`clean-code/references/...`). Em outros agentes, ela fica na pasta de skills do próprio agente (`~/.agents/skills/`, `~/.codex/skills/` ou `~/.claude/skills/`) ou em `.centaur/skills/clean-code/` do projeto. A instalação está descrita no README do Centaur. Nunca simule a aplicação de uma dependência ausente.
 
+## Como falar com o dev
+
+Perguntas, progresso e relatos ficam um nível acima do código. O dev conhece o produto, não os nomes internos.
+
+- Diga o que muda para quem usa, o efeito prático e o que você precisa dele. Descreva partes do sistema pelo que fazem ("a tela de login"), não por função, classe, arquivo, ID de regra/task ou estado interno.
+- Pergunta de decisão: situação em uma frase, opções com a consequência de cada uma no uso e a sua recomendação.
+- Cite o nome exato só quando ele precisar digitar, abrir ou procurar algo, quando ele usou o termo ou pediu detalhe técnico. Termo indispensável vem com explicação curta.
+- Simplificar não é omitir: falhas, riscos, o que não foi testado e pendências continuam explícitos.
+
+| Evite | Prefira |
+|---|---|
+| "O guard do handler rejeita RES-01 e o gate `--ready` passou" | "O sistema agora recusa duas reservas no mesmo horário. Testei com dois pedidos simultâneos" |
+| "Uso lock otimista ou pessimista na tabela?" | "Se duas pessoas pedirem o mesmo horário, a segunda recebe um aviso na hora ou espera? Recomendo o aviso" |
+
+O detalhe técnico (caminhos, linhas, evidências) continua nos registros, no plano técnico e entre agentes. Auditorias e revisões de código, cujo produto é o achado técnico, mantêm as referências e abrem com a consequência em linguagem simples.
+
 ## Conferir o que tem interface
 
 Quando a mudança altera algo que se vê ou se opera (tela, fluxo, saída de terminal), teste e lint não bastam: execute a aplicação e confira o resultado. No Centaur CLI, use `computer_start` com `display="virtual"` para operar a aplicação num display isolado, ou um script temporário que salve uma captura e `view_image` para vê-la. Em outros agentes, use o mecanismo equivalente. Se não houver como executar, declare a parte visual como não verificada em vez de presumir.
