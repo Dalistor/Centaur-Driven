@@ -1,6 +1,6 @@
 # Changelog
 
-## Não lançado
+## 0.12.0 — 2026-12-26
 
 - `clean-code` (instruções e referências) embutida em `_internal/clean-code/` como reserva quando não há instalação própria.
 - `install.sh` instala Graphify e ai-memory 3.8.2 (`CENTAUR_COMPANIONS=none` pula).
