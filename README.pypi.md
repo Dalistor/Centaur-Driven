@@ -27,9 +27,8 @@ centaur .
 Na primeira abertura, escolha backend, modelo, esforço, permissões e velocidade. Depois, escreva
 o que você quer e pressione Enter. `/help` mostra comandos, atalhos e skills.
 
-- `/` são comandos locais, como `/config`, `/chats`, `/goal` e `/rewind`.
+- `/` são comandos locais, como `/config`, `/chats`, `/goal` e `/rewind`; `/upgrade` instala a versão nova, avisada no cabeçalho.
 - `$` são skills enviadas à IA, como `$spec`, `$run`, `$check` e `$implement`.
-- `$upgrade` instala a versão nova do Centaur, avisada no cabeçalho.
 
 O modo padrão pede aprovação para gravações e comandos. O modo "Sem perguntar" executa com as
 permissões do seu usuário, sem isolamento. Mensagens e arquivos consultados são enviados ao

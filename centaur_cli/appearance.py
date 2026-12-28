@@ -591,7 +591,7 @@ class TerminalView:
         brand = WORDMARK + '  ' if width >= 60 else ''
         version = f'v{__version__}'
         if terminal.update_available:
-            version += f' → {terminal.update_available}' + (' · $upgrade' if width >= 60 else '')
+            version += f' → {terminal.update_available}' + (' · /upgrade' if width >= 60 else '')
         title_width = width - len(brand) - len(version) - 5
         self.put(screen, row, left, '◆', 'green', 1)
         self.put(screen, row, left + 2, fit_notice(terminal.chat['title'], title_width), 'title', title_width)

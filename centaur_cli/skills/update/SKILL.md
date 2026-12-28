@@ -9,7 +9,7 @@ metadata:
 
 # update
 
-`$update` atualiza a documentação e a estrutura Centaur da pasta aberta. Para instalar uma versão nova do próprio Centaur CLI, o usuário usa o comando local `$upgrade`.
+`$update` atualiza a documentação e a estrutura Centaur da pasta aberta. Para instalar uma versão nova do próprio Centaur CLI, o usuário usa o comando local `/upgrade`.
 
 Para operações de memória, chame a [subskill interna memory](../_internal/memory/SKILL.md): leia suas instruções, informe operação e escopo e use seu contrato. Ela encapsula a dependência ai-memory; consulta permanece somente leitura e registros respeitam a posse de executor/coordenador. Não configure nem migre o backend como efeito colateral.
 

@@ -128,7 +128,7 @@ def project_prompt(root, computer=True, executor=False):
               'e confirme no código, specs e evidências atuais. Não atualize o grafo após conversas '
               'ou registros de memória; consultar não autoriza indexar nem mudar o backend. '
               'Pedidos como $spec, $run, $check, $roadmap e $goal invocam as skills correspondentes; comandos locais do '
-              'terminal começam com / (/config, /goal, /contracts…) e, ao citá-los ao usuário, use a forma com /; a exceção é $upgrade, comando local que instala a versão nova do próprio Centaur. '
+              'terminal começam com / (/config, /goal, /contracts…) e, ao citá-los ao usuário, use a forma com /. /upgrade instala a versão nova do próprio Centaur; '
               '$update é a skill que atualiza a documentação e a estrutura .centaur/ da pasta aberta. '
               'Contratos, specs e roadmaps são aprovados só pelo usuário, na tela /contracts. '
               '$config é um comando local para consultar ou trocar backend e modelo; não pede chaves no chat. '

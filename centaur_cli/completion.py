@@ -7,7 +7,7 @@ from . import skill_catalog
 
 TOKEN = re.compile(r'(?<!\S)([$@/])([\w.-]*)$')
 # Fonte única dos comandos locais: autocomplete, /help e reconhecimento usam esta tabela.
-# nome: (argumentos, o que faz). Atendem por /nome, e $nome continua aceito; DOLLAR_COMMANDS, só por $nome.
+# nome: (argumentos, o que faz). Todos atendem por /nome; $nome continua aceito.
 COMMANDS = {
     'help': ('', 'Mostrar esta ajuda: comandos, atalhos e skills'),
     'new': ('', 'Abrir um chat novo'),
@@ -36,8 +36,6 @@ LOCAL_COMMANDS = tuple(COMMANDS)
 # Comandos que já completavam com $ antes de / valer para todos: o hábito continua funcionando, mas o
 # autocomplete troca o $ por / no início da mensagem, para ficar claro que é comando local, não skill.
 LEGACY_DOLLAR = ('agents', 'allow', 'attachments', 'detach', 'compact', 'computer', 'config', 'credits', 'diagnose', 'status')
-# Comandos que só existem com $.
-DOLLAR_COMMANDS = ('upgrade',)
 # Pedem argumento: Enter no autocomplete só insere o nome.
 NEEDS_ARGUMENT = ('goal',)
 PREFIXES = {
@@ -60,26 +58,22 @@ SHORTCUTS = (
 )
 
 
-def command_prefix(name):
-    return '$' if name in DOLLAR_COMMANDS else '/'
-
-
 def canonical(command):
     """`$nome` de um comando local vira `/nome`; skills e texto comum passam intactos."""
     head = command.split(maxsplit=1)[0] if command.strip() else ''
-    if head[:1] == '$' and head[1:] in COMMANDS and head[1:] not in DOLLAR_COMMANDS:
+    if head[:1] == '$' and head[1:] in COMMANDS:
         return '/' + command[1:]
     return command
 
 
 def unknown_command(command):
     """Mensagem para `/algo` que não é comando nem caminho; None quando não se aplica."""
-    if not re.fullmatch(r'/[a-z][a-z-]*', command) or command[1:] in COMMANDS and command[1:] not in DOLLAR_COMMANDS:
+    if not re.fullmatch(r'/[a-z][a-z-]*', command) or command[1:] in COMMANDS:
         return None
     if command[1:] in skill_catalog.names():
         return f'{command} não é um comando · você quis dizer ${command[1:]}? Skills usam $.'
     close = difflib.get_close_matches(command[1:], COMMANDS, n=1, cutoff=.6)
-    return (f'Comando desconhecido: {command} · ' + (f'você quis dizer {command_prefix(close[0])}{close[0]}? · ' if close else '')
+    return (f'Comando desconhecido: {command} · ' + (f'você quis dizer /{close[0]}? · ' if close else '')
             + '/help lista os comandos.')
 
 
@@ -89,7 +83,7 @@ def help_text(root):
              '/ = comando do Centaur (roda aqui, sem IA) · $ = skill do Centaur (vai para a IA) · @ = skill do projeto', '',
              'Comandos locais (não vão para o modelo)']
     for name, (arguments, description) in COMMANDS.items():
-        lines.append(f'  {(command_prefix(name) + name + " " + arguments).ljust(width)} {description}')
+        lines.append(f'  {("/" + name + " " + arguments).ljust(width)} {description}')
     lines += ['', 'Atalhos']
     span = max(len(keys) for keys, _ in SHORTCUTS)
     lines += [f'  {keys.ljust(span)}  {action}' for keys, action in SHORTCUTS]
@@ -124,10 +118,10 @@ class SkillCompletion:
             return
         if match.group(1) == '/':
             # Só no início da mensagem: no meio de uma frase, / é caminho.
-            names = [name for name in COMMANDS if name not in DOLLAR_COMMANDS] if match.start() == 0 and '\n' not in draft else []
+            names = list(COMMANDS) if match.start() == 0 and '\n' not in draft else []
         else:
             # $ sozinho lista só skills; um comando antigo aparece (como /nome) quando o nome digitado o procura.
-            legacy = (*LEGACY_DOLLAR, *DOLLAR_COMMANDS) if match.group(2) else ()
+            legacy = LEGACY_DOLLAR if match.group(2) else ()
             names = sorted({*skill_catalog.names(), *legacy}) if match.group(1) == '$' else skill_catalog.additional_names(self.root)
         self.options = [name for name in names if name.casefold().startswith(match.group(2).casefold())]
         self.selected = min(self.selected, max(0, len(self.options) - 1))
@@ -148,7 +142,7 @@ class SkillCompletion:
         """No início da mensagem, um comando local completa com /, mesmo digitado com $."""
         start, prefix, _ = self.context
         if prefix == '$' and start == 0 and self.is_local(name):
-            return command_prefix(name)
+            return '/'
         return prefix
 
     def choose(self, draft):

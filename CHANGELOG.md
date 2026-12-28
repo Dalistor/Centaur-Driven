@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.14.1 — 2026-12-28
+
+- `$upgrade` passa a ser `/upgrade`, como os demais comandos: `/` é sempre comando do Centaur e `$`, skill.
+  Digitado com `$`, continua aceito.
+
 ## 1.14.0 — 2026-12-28
 
 - `/goal` reconhece subagentes: a checagem espera os que ainda trabalham, sem gastar turnos, em vez de

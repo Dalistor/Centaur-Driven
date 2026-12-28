@@ -238,7 +238,7 @@ class Terminal:
         threading.Thread(target=fetch, daemon=True).start()
 
     def request_update_check(self, asked=False):
-        """Consulta a release mais recente fora da tela; `asked` responde a $upgrade mesmo sem novidade."""
+        """Consulta a release mais recente fora da tela; `asked` responde a /upgrade mesmo sem novidade."""
         if self.update_checking or not asked and (not updates.enabled() or time.monotonic() < self.update_next_check):
             return
         self.update_checking = True
@@ -259,13 +259,13 @@ class Terminal:
             fresh = version != self.update_available
             self.update_available = version
             if asked or fresh and not self.busy:
-                self.notice = f'Centaur {version} disponível · $upgrade instala.'
+                self.notice = f'Centaur {version} disponível · /upgrade instala.'
         elif asked:
             self.notice = (f'Erro ao procurar atualização: {error}.' if error else
                            f'O Centaur já está na versão mais recente (v{updates.__version__}).')
 
     def upgrade_command(self):
-        """$upgrade: 'upgrade' quando há versão nova para instalar agora."""
+        """/upgrade: 'upgrade' quando há versão nova para instalar agora."""
         self.draft = ''
         if not self.update_available:
             self.notice = 'Procurando atualização…'
@@ -606,9 +606,9 @@ class Terminal:
             return self.computer_command(command)
         if command.split(maxsplit=1)[0:1] in (['$allow'], ['/allow'], ['$revoke'], ['/revoke']):
             return self.grant_command(command)
-        if command.split(maxsplit=1)[0:1] == ['$upgrade']:
-            if command != '$upgrade':
-                self.notice = 'Uso: $upgrade, sem texto · instala a versão nova do Centaur.'
+        if command.split(maxsplit=1)[0:1] == ['/upgrade']:
+            if command != '/upgrade':
+                self.notice = 'Uso: /upgrade, sem texto · instala a versão nova do Centaur.'
                 return
             return self.upgrade_command()
         if command.split(maxsplit=1)[0:1] == ['/goal'] and '\n' not in command:

@@ -1,4 +1,4 @@
-"""Versão no cabeçalho, detecção de release nova e $upgrade sem trocar instalador, extras ou código local."""
+"""Versão no cabeçalho, detecção de release nova e /upgrade sem trocar instalador, extras ou código local."""
 import io
 import json
 import os
@@ -99,12 +99,12 @@ class UpdateTests(unittest.TestCase):
             terminal.update_available = '9.9.9'
             screen = Screen(size)
             terminal.view.draw(screen, terminal)
-            self.assertIn(f'v{__version__} → 9.9.9' + (' · $upgrade' if size[1] >= 80 else ''), screen.text())
+            self.assertIn(f'v{__version__} → 9.9.9' + (' · /upgrade' if size[1] >= 80 else ''), screen.text())
 
     def test_command_checks_then_installs_only_when_it_is_safe(self):
         terminal = self.terminal()
         with patch('centaur_cli.terminal.threading.Thread') as thread:
-            self.assertIsNone(self.submit(terminal, '$upgrade'))
+            self.assertIsNone(self.submit(terminal, '/upgrade'))
             thread.assert_called_once()
         terminal.ui_events.put(('update_checked', (__version__, '', True)))
         terminal.drain_events()
@@ -115,15 +115,15 @@ class UpdateTests(unittest.TestCase):
         terminal.ui_events.put(('update_checked', ('9.9.9', '', False)))
         terminal.drain_events()
         self.assertEqual(terminal.update_available, '9.9.9')
-        self.assertIn('$upgrade instala', terminal.notice)
-        self.assertIsNone(self.submit(terminal, '$upgrade'))
+        self.assertIn('/upgrade instala', terminal.notice)
+        self.assertIsNone(self.submit(terminal, '/upgrade'))
         self.assertIn('git -C', terminal.notice)  # Código local não é substituído.
         with patch('centaur_cli.terminal.updates.installation', return_value=updates.Installation('uv')):
             terminal.busy = True
-            self.assertIsNone(self.submit(terminal, '$upgrade'))
+            self.assertIsNone(self.submit(terminal, '/upgrade'))
             self.assertIn('Aguarde', terminal.notice)
             terminal.busy = False
-            self.assertEqual(self.submit(terminal, '$upgrade'), 'upgrade')
+            self.assertEqual(self.submit(terminal, '/upgrade'), 'upgrade')
         self.assertFalse(terminal.chat['messages'])
 
     def test_update_stays_the_folder_skill_and_upgrade_is_only_the_command(self):
@@ -133,19 +133,20 @@ class UpdateTests(unittest.TestCase):
             self.submit(terminal, '$update')
             start.assert_called_once()
             self.assertEqual(terminal.chat['messages'][-1]['content'], '$update')  # Vai para a IA, com a skill.
-            for typed, hint in (('/update', '$update'), ('/upgrade', '$upgrade'), ('$upgrade já', 'sem texto')):
+            for typed, hint in (('/update', '$update'), ('/upgrade já', 'sem texto')):
                 self.submit(terminal, typed)
                 self.assertIn(hint, terminal.notice)
             start.assert_called_once()
         completion = self.terminal().completion
         completion.update('$up')
-        self.assertEqual(completion.options, ['update', 'upgrade'])
-        self.assertFalse(completion.local_command('$up'))  # Enter só insere a skill.
-        completion.update('$upg')
-        self.assertTrue(completion.local_command('$upg'))
-        self.assertEqual(completion.choose('$upg'), '$upgrade ')
+        self.assertEqual(completion.options, ['update'])  # $ é skill; / é comando.
         completion.update('/up')
-        self.assertEqual(completion.options, [])
+        self.assertEqual(completion.options, ['upgrade'])
+        self.assertTrue(completion.local_command('/up'))
+        terminal = self.terminal()
+        with patch.object(terminal, 'upgrade_command') as command:
+            self.submit(terminal, '$upgrade')  # Forma da 1.14.0, aceita como nos outros comandos.
+            command.assert_called_once()
 
     def test_failure_returns_to_the_chat_and_success_says_how_to_reopen(self):
         terminal = self.terminal()

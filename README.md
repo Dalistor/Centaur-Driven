@@ -149,7 +149,7 @@ curl -fsSL https://raw.githubusercontent.com/Dalistor/Centaur-Driven/main/instal
 | `CENTAUR_EXTRAS=attachments,computer` | O mesmo, mais o controle do computador pela IA |
 | `CENTAUR_COMPANIONS=none` | Não instalar Graphify e ai-memory |
 | `CENTAUR_INSTALLER=pipx` | Usar pipx mesmo com o uv instalado |
-| `CENTAUR_VERSION=1.14.0` | Instalar uma versão específica |
+| `CENTAUR_VERSION=1.14.1` | Instalar uma versão específica |
 
 ## Conectar a IA
 
@@ -223,7 +223,7 @@ Sem a sua aprovação, o plano não é executado.
 O primeiro caractere diz o que acontece:
 
 - **`/`** é um comando do Centaur. Roda na hora, sem usar a IA.
-- **`$`** é uma skill, uma instrução pronta que vai para a IA junto com a sua mensagem. A exceção é `$upgrade`, que atualiza o próprio Centaur.
+- **`$`** é uma skill, uma instrução pronta que vai para a IA junto com a sua mensagem.
 - **`@`** é uma skill adicional, instalada só no seu projeto.
 
 Digite `/` ou `$` para ver a lista e `/help` para a ajuda completa.
@@ -241,7 +241,7 @@ Digite `/` ou `$` para ver a lista e `/help` para a ajuda completa.
 | `/retry` | Retoma um turno que falhou |
 | `/compact` | Resume a conversa longa para liberar espaço |
 | `/credits` · `/status` | Mostra uso e saldo · mostra o andamento dos planos |
-| `$upgrade` | Instala a versão nova do Centaur |
+| `/upgrade` | Instala a versão nova do Centaur |
 | `/quit` | Sai |
 
 As conversas são apagadas **64 horas depois de criadas**. Guarde fora delas o que quiser manter.
@@ -294,12 +294,12 @@ As mensagens e os arquivos que a IA consulta são enviados ao provedor escolhido
 O canto superior direito mostra a versão em uso. Quando existe uma nova, aparece assim:
 
 ```text
-v1.14.0 → 1.15.0 · $upgrade
+v1.14.1 → 1.15.0 · /upgrade
 ```
 
-Digite `$upgrade`. O Centaur instala a versão nova e fecha; é só abrir de novo.
+Digite `/upgrade`. O Centaur instala a versão nova e fecha; é só abrir de novo. Na 1.14.0, o comando ainda se chama `$upgrade`.
 
-**Está em uma versão anterior à 1.14.0?** O `$upgrade` ainda não existe nela. Execute uma última vez o comando de instalação:
+**Está em uma versão anterior à 1.14.0?** O `/upgrade` ainda não existe nela. Execute uma última vez o comando de instalação:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Dalistor/Centaur-Driven/main/install.sh | sh

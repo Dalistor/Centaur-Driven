@@ -45,15 +45,15 @@ centaur /caminho/do/projeto
 ```
 
 O script baixa o wheel da release mais recente, confere o `SHA256SUMS` e instala em um ambiente
-isolado, sem sudo. `CENTAUR_VERSION=1.14.0` fixa a versão, `CENTAUR_EXTRAS=attachments,computer`
+isolado, sem sudo. `CENTAUR_VERSION=1.14.1` fixa a versão, `CENTAUR_EXTRAS=attachments,computer`
 inclui os extras e `CENTAUR_INSTALLER=pipx` escolhe o instalador. Executar de novo atualiza.
 
-A versão desta entrega é `1.14.0`. O workflow publica wheel, código-fonte e checksums na
-[release `cli-v1.14.0`](https://github.com/Dalistor/Centaur-Driven/releases/tag/cli-v1.14.0).
+A versão desta entrega é `1.14.1`. O workflow publica wheel, código-fonte e checksums na
+[release `cli-v1.14.1`](https://github.com/Dalistor/Centaur-Driven/releases/tag/cli-v1.14.1).
 Para instalar o wheel manualmente com pipx:
 
 ```bash
-pipx install https://github.com/Dalistor/Centaur-Driven/releases/download/cli-v1.14.0/centaur_cli-1.14.0-py3-none-any.whl
+pipx install https://github.com/Dalistor/Centaur-Driven/releases/download/cli-v1.14.1/centaur_cli-1.14.1-py3-none-any.whl
 centaur --version
 centaur /caminho/do/projeto
 ```
@@ -280,7 +280,7 @@ o cursor no rascunho multilinha; PgUp/PgDn e o mouse continuam rolando a convers
 | `/help` | Listar comandos locais, atalhos e skills no fim da conversa, sem chamar o modelo; funciona durante a execução e `/help` de novo fecha. |
 | `/` | **Comando do Centaur**: roda no terminal, sem chamar a IA. Autocomplete com descrição, no início da mensagem. Todo comando local atende por `/nome`; as formas `$nome` antigas continuam aceitas, mas o autocomplete as completa como `/nome`. Um `/comando` digitado errado não é enviado ao modelo: o rodapé sugere o mais próximo. |
 | `/goal <condição>` | Meta do chat: a IA segue trabalhando, turno após turno, até um avaliador independente (chamada sem ferramentas ao mesmo backend) confirmar a condição pela evidência na conversa, julgá-la impossível ou precisar de você. `/goal` mostra o estado, `/goal clear` encerra, `/goal resume` retoma depois do limite de turnos (`CENTAUR_GOAL_TURNS`, padrão 20). Escreva uma condição verificável, como "os testes de `tests/` passam". Com subagentes em execução, a meta espera os relatórios antes de ser conferida, sem gastar turnos; o avaliador os recebe identificados, com o estado de cada executor. Durante a meta, as bordas da tela ficam azuis. |
-| `$upgrade` | Instalar a versão nova do Centaur. A versão em uso fica no canto direito do cabeçalho; ao abrir e a cada 6 horas o CLI consulta a página pública de releases no GitHub (só isso é enviado) e mostra `v1.14.0 → <nova> · $upgrade` quando há versão nova. O comando instala pela mesma ferramenta (uv ou pipx) e com os mesmos extras, conferindo o SHA-256, e fecha o Centaur para você reabrir na versão nova. Exige sessões e subagentes parados. Instalação de desenvolvimento não é substituída: o comando indica o `git pull`. `CENTAUR_UPDATE_CHECK=off` desliga a consulta automática. Não confunda com `$update`, a skill que atualiza a documentação e a `.centaur/` da pasta aberta. |
+| `/upgrade` | Instalar a versão nova do Centaur. A versão em uso fica no canto direito do cabeçalho; ao abrir e a cada 6 horas o CLI consulta a página pública de releases no GitHub (só isso é enviado) e mostra `v1.14.1 → <nova> · /upgrade` quando há versão nova. O comando instala pela mesma ferramenta (uv ou pipx) e com os mesmos extras, conferindo o SHA-256, e fecha o Centaur para você reabrir na versão nova. Exige sessões e subagentes parados. Instalação de desenvolvimento não é substituída: o comando indica o `git pull`. `CENTAUR_UPDATE_CHECK=off` desliga a consulta automática. Não confunda com `$update`, a skill que atualiza a documentação e a `.centaur/` da pasta aberta. |
 | Branch por subagente | Em repositório Git, cada subagente que altera arquivos trabalha numa cópia e numa branch próprias (`centaur/<id>-<título>`), criadas do estado atual, inclusive o que não tem commit. O coordenador revisa o diff e integra com `merge_agent_work` (merge de três vias na cópia de trabalho, sem commit); conflito não altera nada. Branches não integradas ficam no repositório para inspeção. Fora do Git, ou abrindo uma subpasta do repositório, o subagente altera a pasta diretamente, como antes. |
 | `/contracts` | Tela para ler e aprovar contratos, roadmaps e specs, e ler implementações. A spec aparece na versão em linguagem simples (`resumo.md`); `T` alterna com o plano técnico. `A` aprova o contrato, o roadmap ou a spec selecionada, e é o único jeito de aprovar: as ferramentas de arquivo do agente recusam gravar a aprovação e alterar versão aprovada de contrato. Decisão em aberto bloqueia a aprovação, e `E` pede à IA que a resolva com você em perguntas de resposta livre. `E` também leva ao campo de mensagem um pedido de edição daquele documento; `N` começa um contrato novo a partir do escopo que você escrever. Tab alterna com chats e agentes. |
 | X no menu de agentes | Interromper só o subagente selecionado (e os que ele delegou); o coordenador e os demais continuam e recebem o aviso. Ctrl+C continua parando a árvore inteira. |
@@ -824,7 +824,7 @@ funcionam nas tasks delegadas e não dependem do modo de permissões.
 Instale a release com o extra visual, ou atualize a instalação por Git:
 
 ```bash
-pipx install --force 'centaur-cli[attachments] @ git+https://github.com/Dalistor/Centaur-Driven.git@cli-v1.14.0'
+pipx install --force 'centaur-cli[attachments] @ git+https://github.com/Dalistor/Centaur-Driven.git@cli-v1.14.1'
 # Se o Centaur já estiver atualizado e só faltarem as dependências:
 pipx inject centaur-cli Pillow mss jeepney
 ```
