@@ -99,7 +99,7 @@ Carregue `clean-code` e as referências pertinentes ao planejar, implementar ou 
 Consulte `.centaur/workspace.json` para escopos, caminhos e responsáveis. Specs ficam nos diretórios configurados; implementações seguem o backend de memória, preservando os diretórios legados; leia seus índices sob demanda e confirme status nos READMEs canônicos. Use IDs qualificados para specs. Várias specs independentes podem coexistir no mesmo escopo; antes de editar, reserve a spec e registre a posse dos arquivos conforme o contrato de equipe da skill. Consolide índices e estado compartilhado serialmente.
 
 ---
-_Documentação centaur — schema `[metadata.version desta skill]`, gerada em `[saída de date +%F]`. Atualize com `/update`._
+_Documentação centaur — schema `[metadata.version desta skill]`, gerada em `[saída de date +%F]`. Atualize com `$update`._
 ```
 
 O carimbo usa metadata.version desta skill, para `update` detectar migrações. Não remova regras customizadas para atingir um tamanho arbitrário; elimine duplicações e extraia detalhes preservando o significado.

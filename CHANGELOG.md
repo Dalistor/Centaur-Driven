@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.14.0 — 2026-12-28
+
+- `/goal` reconhece subagentes: a checagem espera os que ainda trabalham, sem gastar turnos, em vez de
+  pausar ou encerrar a meta com eles em execução. O avaliador recebe os relatórios identificados como
+  `subagente`, com o estado de cada executor e da integração, e um relatório reativa a meta em `blocked`.
+- Versão em uso no cabeçalho, com aviso quando há release nova (consulta ao abrir e a cada 6 horas;
+  `CENTAUR_UPDATE_CHECK=off` desliga).
+- `$upgrade` instala a versão nova do Centaur com o mesmo instalador e extras. `$update` continua sendo a skill
+  que atualiza a documentação e a `.centaur/` da pasta aberta.
+- README novo, com instalação passo a passo para Windows (WSL), Linux e macOS; o conteúdo técnico anterior está
+  em `docs/referencia.md`.
+- Bordas da tela em azul enquanto há meta ativa ou aguardando o usuário.
+
 ## 0.13.0 — 2026-12-27
 
 - Roadmap também é aprovado na tela `/contracts`: `A` grava autor, data e o hash do plano no campo

@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from centaur_cli.agent import project_prompt
-from centaur_cli.completion import COMMANDS, SkillCompletion, canonical, unknown_command
+from centaur_cli.completion import COMMANDS, SkillCompletion, canonical, command_prefix, unknown_command
 from centaur_cli.history import ChatStore
 from centaur_cli import skill_catalog
 from centaur_cli.skill_catalog import additional_names
@@ -32,7 +32,7 @@ class CompletionTests(unittest.TestCase):
     def test_every_local_command_answers_to_slash_and_completes_at_the_start_only(self):
         completion = self.terminal.completion
         completion.update('/')
-        self.assertEqual(completion.options, list(COMMANDS))  # Uma tabela: autocomplete, /help e reconhecimento.
+        self.assertEqual(completion.options, [name for name in COMMANDS if name != 'upgrade'])  # Uma tabela: autocomplete, /help e reconhecimento.
         completion.update('/re')
         self.assertEqual(completion.options, ['rename', 'retry', 'rewind', 'revoke'])
         self.assertTrue(completion.local_command('/re'))
@@ -56,7 +56,7 @@ class CompletionTests(unittest.TestCase):
             self.terminal.submit()
             shown = '\n'.join(str(line) for line in self.terminal.lines(120))
             for name in COMMANDS:
-                self.assertIn('/' + name, self.terminal.diagnostic_report)
+                self.assertIn(command_prefix(name) + name, self.terminal.diagnostic_report)
             self.assertIn('Ctrl+O', self.terminal.diagnostic_report)
             self.assertIn('$run', self.terminal.diagnostic_report)
             self.assertIn('/retry', shown)

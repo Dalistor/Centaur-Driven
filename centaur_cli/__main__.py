@@ -118,8 +118,10 @@ def main():
                     wizard.picker.page, wizard.picker.row = 'fields', len(wizard.picker.fields) - 1
                     continue
                 break
-        curses.wrapper(Terminal(root, model, ChatStore(root), client,
+        farewell = curses.wrapper(Terminal(root, model, ChatStore(root), client,
                                 options.max_subagent_tier, effort=effort, approval_mode=approval_mode, speed=speed).run)
+        if isinstance(farewell, str):
+            print(farewell)
     except (RuntimeError, ValueError) as error:
         parser.exit(1, f'{error}\n')
     except (OSError, curses.error) as error:

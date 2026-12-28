@@ -128,7 +128,8 @@ def project_prompt(root, computer=True, executor=False):
               'e confirme no código, specs e evidências atuais. Não atualize o grafo após conversas '
               'ou registros de memória; consultar não autoriza indexar nem mudar o backend. '
               'Pedidos como $spec, $run, $check, $roadmap e $goal invocam as skills correspondentes; comandos locais do '
-              'terminal começam com / (/config, /goal, /contracts…) e, ao citá-los ao usuário, use a forma com /. '
+              'terminal começam com / (/config, /goal, /contracts…) e, ao citá-los ao usuário, use a forma com /; a exceção é $upgrade, comando local que instala a versão nova do próprio Centaur. '
+              '$update é a skill que atualiza a documentação e a estrutura .centaur/ da pasta aberta. '
               'Contratos, specs e roadmaps são aprovados só pelo usuário, na tela /contracts. '
               '$config é um comando local para consultar ou trocar backend e modelo; não pede chaves no chat. '
               '$credits consulta uso/créditos localmente, sem invocar skills. $compact é um comando local que resume o contexto antigo, preservando o histórico; '
@@ -300,7 +301,7 @@ def run_turn(chat, client, tools, store, emit, instructions='', progress=None):
     if prune_old_skills(chat, client):
         store.save(chat)
     mode = getattr(tools, 'approval_mode', 'ask')
-    instructions += '\nModo de permissões: ' + mode + '. ' + MODE_HELP[mode] + '\n' + goal.instructions(chat)
+    instructions += '\nModo de permissões: ' + mode + '. ' + MODE_HELP[mode] + '\n'
     activity = getattr(tools, 'activity', lambda phase: None)
     # Fixed for the whole turn: a grant, a new AGENTS.md or midnight would otherwise change the
     # request prefix mid-turn and make the provider reprocess the conversation without its cache.
@@ -313,6 +314,8 @@ def run_turn(chat, client, tools, store, emit, instructions='', progress=None):
         incoming = getattr(tools, 'receive_messages', lambda: [])()
         if not incoming:
             return False
+        if any(item['message'].get('agent_kind') == 'report' for item in incoming):
+            goal.resume(chat)  # O resultado de um subagente pode ser o que faltava à meta em espera.
         consumed = chat.setdefault('received_messages', [])
         for item in incoming:
             if item['id'] not in consumed:
@@ -346,7 +349,7 @@ def run_turn(chat, client, tools, store, emit, instructions='', progress=None):
         if computer not in system:
             lean = getattr(tools, 'lean', False) is True
             executor = getattr(tools, 'executor', False) is True
-            system[computer] = (lean_prompt(tools.root) if lean else project_prompt(tools.root, computer, executor)) + instructions
+            system[computer] = (lean_prompt(tools.root) if lean else project_prompt(tools.root, computer, executor)) + instructions + goal.instructions(chat)
         payload = [{'role': 'system', 'content': system[computer]}] + model_view(chat, client) + observations
         if prune_tool_results(chat, client, payload, definitions):
             store.save(chat)
@@ -428,6 +431,9 @@ def run_turn(chat, client, tools, store, emit, instructions='', progress=None):
         calls = response.get('tool_calls', [])
         if not calls:
             getattr(tools, 'wait_for_children', lambda: None)()
+            if goal.active(chat):
+                # Conferir a meta com executores trabalhando gastaria turnos ou a encerraria antes da hora.
+                getattr(tools, 'wait_for_reports', lambda *_: None)(lambda: goal.active(chat), progress)
             if receive():
                 continue
             verdict = getattr(tools, 'stop_hook', lambda: None)()
@@ -439,7 +445,7 @@ def run_turn(chat, client, tools, store, emit, instructions='', progress=None):
                 if verdict[1]:
                     continue
             check_cancelled()
-            target = goal.check(chat, client, progress)
+            target = goal.check(chat, client, progress, getattr(tools, 'agent_states', lambda: [])())
             if target:
                 # O avaliador independente da meta decide se o turno continua; o agente não se declara concluído.
                 messages.append({'role': 'user', 'content': target[0], 'agent_source': 'goal',

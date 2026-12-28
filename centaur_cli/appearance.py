@@ -7,7 +7,7 @@ import time
 import unicodedata
 
 from .completion import COMMANDS, PREFIXES
-from . import skill_catalog
+from . import __version__, goal, skill_catalog
 from .keyboard import newline_hint
 from .credits import CreditBalance, credit_label
 from .native_usage import native_label
@@ -121,6 +121,8 @@ class Palette:
                        'strong': text | curses.A_BOLD, 'emphasis': text,  # A_ITALIC (bit 31) estoura o atributo do curses; os marcadores somem e o texto fica normal.
                        'heading': text | curses.A_BOLD | curses.A_UNDERLINE, 'code': blue,
                        'link': blue | curses.A_UNDERLINE}
+        # Bordas com meta ativa (/goal); sem cor, continuam atenuadas.
+        self.styles['goal_line'] = blue or self.styles['line']
         # Composer and agent cards inherit the same background as the transcript.
         for name in ('text', 'title', 'muted', 'green', 'ok', 'blue', 'warning', 'action', 'comment', 'user',
                      'line', 'strong', 'emphasis', 'heading', 'code', 'link'):
@@ -196,6 +198,11 @@ class TerminalView:
             screen.addnstr(row, column, fit_cells(text, length), length, self.palette.styles[style])
         except curses.error:
             pass
+
+    @staticmethod
+    def border_style(terminal):
+        chat = getattr(terminal, 'chat', None) or {}  # A configuração inicial ainda não tem chat.
+        return 'goal_line' if goal.engaged(chat) else 'line'
 
     def logo(self, screen, row, column, compact=False, terminal=None, size=None, caption=True):
         self.graphic_visible = False
@@ -371,7 +378,7 @@ class TerminalView:
                              'text' if selected else 'muted')
             if detail:
                 row = top + available - len(detail) - 1
-                self.put(screen, row, 3, '─' * (width - 7), 'line')
+                self.put(screen, row, 3, '─' * (width - 7), self.border_style(terminal))
                 for line_offset, (name, text) in enumerate(detail, 1):
                     self.put(screen, row + line_offset, 3, name, 'blue', 9)
                     self.put(screen, row + line_offset, 13, fit_notice(text, width - 17), 'text')
@@ -581,12 +588,16 @@ class TerminalView:
     def header(self, screen, terminal, row, left, width):
         """Título e marca; abaixo, pasta à esquerda e conexão à direita; depois a linha que abre a conversa."""
         from .permissions import MODE_LABELS
-        brand = WORDMARK if width >= 60 else ''
-        title_width = width - (len(brand) + 3 if brand else 0) - 2
+        brand = WORDMARK + '  ' if width >= 60 else ''
+        version = f'v{__version__}'
+        if terminal.update_available:
+            version += f' → {terminal.update_available}' + (' · $upgrade' if width >= 60 else '')
+        title_width = width - len(brand) - len(version) - 5
         self.put(screen, row, left, '◆', 'green', 1)
         self.put(screen, row, left + 2, fit_notice(terminal.chat['title'], title_width), 'title', title_width)
         if brand:
-            self.put(screen, row, left + width - len(brand), brand, 'muted')
+            self.put(screen, row, left + width - len(brand) - len(version), brand, 'muted')
+        self.put(screen, row, left + width - len(version), version, 'blue' if terminal.update_available else 'muted')
         # Um alias ou roteador não diz qual modelo respondeu: mostre o que o provedor informou.
         served = next((name for name in reversed(terminal.chat.get('models_used') or []) if name), None)
         chosen = terminal.chat['model'] or 'padrão'
@@ -618,7 +629,7 @@ class TerminalView:
             self.put(screen, row + 1, column + cell_width(model), ' · ', 'muted')
             column += cell_width(model) + 3
         self.put(screen, row + 1, column, fit_notice(mode, width), mode_style, width)
-        self.put(screen, row + 2, left, '─' * width, 'line')
+        self.put(screen, row + 2, left, '─' * width, self.border_style(terminal))
 
     def draw(self, screen, terminal):
         # Only the welcome surface owns animation time; hidden editors never advance it.
@@ -759,7 +770,7 @@ class TerminalView:
                     detail = skill_catalog.summary(name, skill_catalog.additional_root(terminal.root) if prefix == '@' else None)
                 self.put(screen, row, 3, f'{">" if selected else " "} {shown.ljust(15)}  {detail}', style, popup_width - 1)
         # The composer follows the same reading column as the conversation.
-        self.put(screen, composer_separator, composer_left, '─' * composer_width, 'line')
+        self.put(screen, composer_separator, composer_left, '─' * composer_width, self.border_style(terminal))
         notice = terminal.notice
         if terminal.browser and terminal.browser_mode == 'contracts':
             if not notice.startswith(('Não', 'Aprovar', 'Contrato', 'Spec', 'Roadmap', 'Aprovação', 'Erro')):

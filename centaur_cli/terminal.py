@@ -7,6 +7,7 @@ import json
 import os
 import queue
 import re
+import shlex
 import shutil
 import textwrap
 import threading
@@ -45,7 +46,7 @@ from .permissions import validate_mode, MODE_LABELS
 from . import grants
 from . import login
 from .interaction import QuestionPicker, TurnCancelled
-from . import goal
+from . import goal, updates
 from .computer import ComputerSession, DISPLAYS
 from .computer_access import ComputerControl
 from .composer import layout_input, attachment_span, atomic_cursor, replace_input, without_attachment_markers
@@ -207,6 +208,9 @@ class Terminal:
         self.credits_inflight = False
         self.credits_next_refresh = 0
         self.credits_dirty = False
+        self.update_available = ''  # Versão mais nova que a em uso.
+        self.update_checking = False
+        self.update_next_check = 0
         self.max_subagent_tier = max_subagent_tier
         self.show_details = False
         self.login_request = None
@@ -232,6 +236,74 @@ class Terminal:
             except Exception:
                 pass  # Unknown limits stay explicitly unknown; typing never waits on HTTP.
         threading.Thread(target=fetch, daemon=True).start()
+
+    def request_update_check(self, asked=False):
+        """Consulta a release mais recente fora da tela; `asked` responde a $upgrade mesmo sem novidade."""
+        if self.update_checking or not asked and (not updates.enabled() or time.monotonic() < self.update_next_check):
+            return
+        self.update_checking = True
+        self.update_next_check = time.monotonic() + updates.CHECK_SECONDS
+
+        def check():
+            version, error = '', ''
+            try:
+                version = updates.latest_version()
+            except Exception as failure:  # Sem rede, o Centaur segue igual.
+                error = str(failure)
+            self.ui_events.put(('update_checked', (version, error, asked)))
+        threading.Thread(target=check, daemon=True).start()
+
+    def update_checked(self, version, error, asked):
+        self.update_checking = False
+        if updates.newer(version):
+            fresh = version != self.update_available
+            self.update_available = version
+            if asked or fresh and not self.busy:
+                self.notice = f'Centaur {version} disponível · $upgrade instala.'
+        elif asked:
+            self.notice = (f'Erro ao procurar atualização: {error}.' if error else
+                           f'O Centaur já está na versão mais recente (v{updates.__version__}).')
+
+    def upgrade_command(self):
+        """$upgrade: 'upgrade' quando há versão nova para instalar agora."""
+        self.draft = ''
+        if not self.update_available:
+            self.notice = 'Procurando atualização…'
+            self.request_update_check(asked=True)
+            return
+        current = updates.installation()
+        if not current.installer:
+            self.notice = f'Centaur {self.update_available} disponível · ' + updates.manual(current)
+            return
+        if any(state.get('busy') or state.get('agent_group') and state['agent_group'].active
+               for state in self.session_states.values()):
+            self.notice = 'Aguarde as sessões terminarem ou interrompa cada uma com Ctrl+C para atualizar.'
+            return
+        return 'upgrade'
+
+    def run_upgrade(self, screen):
+        """Instala fora do curses, com a saída visível. Devolve a despedida: o processo atual ainda é o antigo."""
+        curses.def_prog_mode()
+        curses.endwin()
+        try:
+            with keyboard_protocol(plain=True):
+                print(f'\nAtualizando o Centaur: {updates.__version__} → {self.update_available}\n', flush=True)
+                try:
+                    updates.install(self.update_available, updates.installation())
+                except (RuntimeError, KeyboardInterrupt) as error:
+                    reason = str(error) or 'interrompida'
+                    self.notice = f'Erro na atualização: {reason}.'
+                    try:
+                        input(f'\nAtualização não concluída: {reason}.\nEnter volta ao Centaur. ')
+                    except (EOFError, KeyboardInterrupt):
+                        pass
+                    return
+            return (f'\nCentaur atualizado para {self.update_available}. Abra de novo com: centaur {shlex.quote(str(self.root))}\n'
+                    'A conversa está salva em /chats.')
+        finally:
+            curses.reset_prog_mode()
+            screen.clearok(True)
+            screen.refresh()
 
     def request_credits(self):
         if self.credits_inflight:
@@ -534,6 +606,11 @@ class Terminal:
             return self.computer_command(command)
         if command.split(maxsplit=1)[0:1] in (['$allow'], ['/allow'], ['$revoke'], ['/revoke']):
             return self.grant_command(command)
+        if command.split(maxsplit=1)[0:1] == ['$upgrade']:
+            if command != '$upgrade':
+                self.notice = 'Uso: $upgrade, sem texto · instala a versão nova do Centaur.'
+                return
+            return self.upgrade_command()
         if command.split(maxsplit=1)[0:1] == ['/goal'] and '\n' not in command:
             if self.goal_command(command):
                 return
@@ -1549,6 +1626,8 @@ class Terminal:
             elif kind == 'progress':
                 self.notice = value
                 self.credits_dirty = True
+            elif kind == 'update_checked':
+                self.update_checked(*value)
             elif kind in ('credits', 'credits_error', 'credits_unavailable'):
                 self.credits_inflight = False
                 self.credits_next_refresh = time.monotonic() + 30
@@ -2288,6 +2367,7 @@ class Terminal:
                 self.sign_in(screen)
             self.housekeeping()
             self.request_credits()
+            self.request_update_check()
             if focused:
                 try:
                     curses.curs_set(1 if self.rename_target else 0 if self.approval or (self.question and not self.question.custom) or (self.browser and not self.rename_target)
@@ -2352,5 +2432,9 @@ class Terminal:
             action = self.handle(key)
             if action == 'quit':
                 return
+            if action == 'upgrade':
+                farewell = self.run_upgrade(screen)
+                if farewell:
+                    return farewell
             if action == 'configure_credits':
                 self.configure_credits(screen)

@@ -3,6 +3,7 @@
 import os
 # Os filhos rodam num terminal de verdade: o Shift físico de quem executa a suíte não pode virar entrada.
 os.environ['CENTAUR_SHIFT_PROBE'] = '0'
+os.environ['CENTAUR_UPDATE_CHECK'] = 'off'
 import fcntl
 import json
 import os

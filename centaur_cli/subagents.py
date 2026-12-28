@@ -239,6 +239,39 @@ class SubagentTools:
             self.activity('tool:wait_agents')
             self.group.wait(self.parent_id, 30)
 
+    def wait_for_reports(self, needed, progress=None):
+        """Principal com meta ativa: espera, sem chamar o modelo, até haver o que tratar ou ninguém rodando.
+
+        Segue o critério de wake_ready: sucessos chegam juntos; mensagem do usuário, falha ou bloqueio, na hora.
+        """
+        if self.parent_id != self.group.principal_id:
+            return
+        announced = 0
+        while needed():
+            self.check_cancelled()
+            with self.group.changed:
+                running = self.group.active
+                if not running or self.group.wake_ready(self.parent_id):
+                    return
+                if running == announced:
+                    self.group.changed.wait(.2)  # O inbox do usuário não notifica a condição.
+                    continue
+            announced = running
+            self.activity('tool:wait_agents')
+            if progress:
+                progress(f'Meta ativa · aguardando {running} subagente(s) antes de conferir…')
+
+    def agent_states(self):
+        with self.group.lock:
+            states = []
+            for entry in list(self.group.entries.values())[-12:]:
+                state = {'title': entry['chat']['title'][:160],
+                         'status': 'running' if entry['active'] else entry['chat']['status']}
+                if (entry.get('work') or {}).get('integration'):
+                    state['integration'] = entry['work']['integration']
+                states.append(state)
+            return states
+
     def submit(self, arguments):
         summary = arguments['summary']
         if not isinstance(summary, str) or not summary.strip():
