@@ -20,7 +20,7 @@ from .attachments import MAX_FILE, image_bytes
 from .credentials import credentials_path
 from . import skill_catalog
 from .permissions import validate_mode, ordinary_path, query_command, query_environment, TRUSTED_PATH
-from .interaction import ASK_USER, TurnCancelled, validate_question
+from .interaction import ASK_USER, TurnCancelled, answered, validate_question
 from .computer import COMPUTER_TOOLS
 from .hooks import load_hooks
 from . import grants
@@ -361,7 +361,7 @@ class ProjectTools:
         self.check_cancelled()
         if name == 'ask_user' and self.ask_user:
             question, options = validate_question(arguments)
-            return json.dumps(self.ask_user(self.redact(question), [self.redact(option) for option in options]), ensure_ascii=False)
+            return json.dumps(answered(self.ask_user(self.redact(question), [self.redact(option) for option in options])), ensure_ascii=False)
         if name.startswith('computer_') and self.computer:
             try:
                 return self.computer.execute(name, arguments)

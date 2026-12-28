@@ -10,7 +10,7 @@ from pathlib import Path
 
 from .attachments import provider_messages
 from .tools import TOOLS
-from . import skill_catalog
+from . import goal, skill_catalog
 from .permissions import MODE_HELP
 from .interaction import RequestTimeout, TurnCancelled
 from .login import LoginRequired
@@ -114,7 +114,9 @@ def project_prompt(root, computer=True, executor=False):
               'Quando motivo e impacto forem necessários, recupere o histórico, investigue as relações '
               'e confirme no código, specs e evidências atuais. Não atualize o grafo após conversas '
               'ou registros de memória; consultar não autoriza indexar nem mudar o backend. '
-              'Pedidos como $spec, $run e $check invocam as skills correspondentes. '
+              'Pedidos como $spec, $run, $check, $roadmap e $goal invocam as skills correspondentes; comandos locais do '
+              'terminal começam com / (/config, /goal, /contracts…) e, ao citá-los ao usuário, use a forma com /. '
+              'Contratos, specs e roadmaps são aprovados só pelo usuário, na tela /contracts. '
               '$config é um comando local para consultar ou trocar backend e modelo; não pede chaves no chat. '
               '$credits consulta uso/créditos localmente, sem invocar skills. $compact é um comando local que resume o contexto antigo, preservando o histórico; '
               '$diagnose consulta metadados locais da execução, sem chamar o modelo, e funciona durante a espera; '
@@ -282,7 +284,7 @@ def run_turn(chat, client, tools, store, emit, instructions='', progress=None):
     if prune_old_skills(chat, client):
         store.save(chat)
     mode = getattr(tools, 'approval_mode', 'ask')
-    instructions += '\nModo de permissões: ' + mode + '. ' + MODE_HELP[mode] + '\n'
+    instructions += '\nModo de permissões: ' + mode + '. ' + MODE_HELP[mode] + '\n' + goal.instructions(chat)
     activity = getattr(tools, 'activity', lambda phase: None)
     # Fixed for the whole turn: a grant, a new AGENTS.md or midnight would otherwise change the
     # request prefix mid-turn and make the provider reprocess the conversation without its cache.
@@ -419,6 +421,16 @@ def run_turn(chat, client, tools, store, emit, instructions='', progress=None):
                 store.save(chat)
                 emit()
                 if verdict[1]:
+                    continue
+            check_cancelled()
+            target = goal.check(chat, client, progress)
+            if target:
+                # O avaliador independente da meta decide se o turno continua; o agente não se declara concluído.
+                messages.append({'role': 'user', 'content': target[0], 'agent_source': 'goal',
+                                 'agent_kind': 'guidance' if target[1] else 'note'})
+                store.save(chat)
+                emit()
+                if target[1]:
                     continue
             return
         def execute(call):

@@ -1,6 +1,7 @@
 """Leitura do catálogo de skills distribuído com o CLI."""
 
 from pathlib import Path
+import re
 
 SKILL_ROOT = Path(__file__).resolve().parent / 'skills'
 
@@ -16,6 +17,19 @@ def essentials():
 
 def names():
     return sorted(path.parent.name for path in SKILL_ROOT.glob('*/SKILL.md'))
+
+
+def summary(name, root=None, limit=90):
+    """Primeira frase da descrição da skill (frontmatter), para o autocomplete e o /help."""
+    path = (Path(root) if root else SKILL_ROOT) / name / 'SKILL.md'
+    try:
+        head = path.read_text(encoding='utf-8').split('\n---', 1)[0]
+    except OSError:
+        return ''
+    match = re.search(r'^description:\s*(.+)$', head, re.M)
+    text = match.group(1).strip().strip('"\'') if match else ''
+    text = re.split(r'(?<=[.;])\s', text, maxsplit=1)[0].rstrip('.;')
+    return text if len(text) <= limit else text[:limit - 1].rstrip() + '…'
 
 
 def additional_root(project_root):

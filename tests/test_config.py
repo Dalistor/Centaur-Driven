@@ -58,7 +58,7 @@ class ConfigTests(unittest.TestCase):
         self.assertFalse(terminal.chat['messages'])
         completion = SkillCompletion(self.root)
         completion.update('$con')
-        self.assertEqual(completion.choose('$con'), '$config ')
+        self.assertEqual(completion.choose('$con'), '/config ')  # Comando local completa com /, mesmo digitado com $.
 
     def test_credentials_and_external_paths_are_rejected(self):
         self.terminal.draft = '$config claude secret-token'

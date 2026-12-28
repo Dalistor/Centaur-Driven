@@ -2,7 +2,7 @@
 name: run
 description: Coordena uma spec por execução pelo terminal, com posse explícita, execução adaptativa, evidências e integração conforme autorização.
 metadata:
-  version: 5.7.0
+  version: 5.8.0
   dependencies: clean-code
   optional-dependencies: graphify, _internal/memory
 ---
@@ -31,7 +31,7 @@ Se a spec referencia versão superada, comparar mudanças e replanejar com rastr
 
 ## Passo 2 — Delimitar autonomia e a próxima entrega
 
-Confirmar contrato aprovado, lacunas materiais resolvidas e dependências necessárias integradas no checkout. Rodar `validate-lifecycle.py`; corrigir referências ausentes/ciclos antes das tasks afetadas. Apresentar comportamento da entrega, impacto previsto, verificações e eventuais decisões humanas. Autorização já presente permite prosseguir sem confirmação repetida. No terminal Centaur, contrato em rascunho não é liberado por mensagem no chat: o dev aprova na tela `/contracts`, e a execução só começa com o arquivo `approved`.
+Confirmar contrato aprovado, lacunas materiais resolvidas e dependências necessárias integradas no checkout. Rodar `validate-lifecycle.py`; corrigir referências ausentes/ciclos antes das tasks afetadas. Apresentar comportamento da entrega, impacto previsto, verificações e eventuais decisões humanas. Autorização já presente permite prosseguir sem confirmação repetida. No terminal Centaur, contrato em rascunho não é liberado por mensagem no chat: o dev aprova na tela `/contracts`, e a execução só começa com o arquivo `approved`. O mesmo vale para a spec: com o campo `**Aprovação:**`, ela só executa com o plano aprovado (o campo traz o selo `centaur-tui:sha256:` gravado pela tela). Pendente ou "aprovação não conferida" (o plano mudou depois do selo) pede ao dev que revise e aprove em `/contracts`; nunca grave o selo você mesmo. Spec legada, sem o campo, continua utilizável. Atualizar status, checklist e "Diferença entre plano e resultado" durante a execução não invalida a aprovação; mudar arquitetura, tasks ou aceite invalida e exige nova aprovação.
 
 Replanejar detalhes técnicos dentro dos limites delegados, registrando motivo e diff do plano; não alterar critérios de aceite ou limites. Pedido adicional dentro do contrato pode virar nova task documentada; fora dele, preparar proposta de contrato pela spec e pedir somente a decisão material ainda não autorizada. Não responder a toda descoberta com recusa ou recomeço.
 

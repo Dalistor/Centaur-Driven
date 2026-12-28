@@ -2,6 +2,27 @@
 
 ## Não lançado
 
+- Aprovação de spec e roadmap na tela `/contracts`, como já era com contratos: o template da spec ganha
+  `**Aprovação:**`, `## Arquitetura` e `## Decisões abertas`; `A` grava autor, data e o hash do plano.
+  Status, checklist e andamento não invalidam o selo; mudar arquitetura, tasks ou aceite pede nova
+  aprovação. `$run` só executa spec aprovada (specs legadas, sem o campo, seguem utilizáveis), e o agente
+  não consegue gravar o selo.
+- Dúvida que bloqueia aprovação vira pergunta com campo de resposta livre (`ask_user` sem opções). A
+  resposta volta com o lembrete de registrar a decisão e retirar o item das decisões abertas, e `E` na
+  tela pede exatamente isso quando há pendência.
+- Nova skill `roadmap`: marcos ordenados com critérios de saída, dependências e specs previstas, em
+  `.centaur/roadmaps/<id>/README.md`, sob aprovação do dev.
+- `/goal <condição>` e skill `goal`: a IA segue trabalhando até um avaliador independente confirmar a
+  condição pela evidência na conversa; `blocked` espera o usuário, `impossible` encerra, limite de
+  turnos em `CENTAUR_GOAL_TURNS` (padrão 20) e `/goal resume`, `/goal clear`.
+- `/` e `$` mais claros: `/` é comando do Centaur (roda aqui, sem IA), `$` é skill (vai para a IA). O
+  autocomplete mostra o significado no título e a descrição de cada skill; `$` sozinho lista só skills,
+  e um comando antigo digitado com `$` completa como `/nome`.
+- Roda do mouse: a rolagem suave (touchpad, roda de alta resolução no Wayland), que chega uma seta por
+  quadro, não busca mais prompts anteriores em vez de rolar a conversa.
+- Nova linha: o Centaur pergunta ao terminal se ele distingue Shift+Enter (protocolo kitty ou
+  modifyOtherKeys) e o rodapé mostra o atalho que funciona; no GNOME Terminal em Wayland, Alt+Enter.
+
 - Origem das mensagens explícita para o modelo, no estilo do Grok Build: a fala do usuário chega
   sempre dentro de `<user_query>`, e um turno sem essa marca não é ele. Relatório ou recado de
   subagente que chega durante um lote de ferramentas segue dentro do último resultado do lote, em

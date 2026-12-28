@@ -120,10 +120,67 @@ class ContractTests(unittest.TestCase):
         terminal.view.draw(screen, terminal)
         self.assertIn('Texto forte.', screen.text())
         terminal.handle('a')
-        self.assertIn('só contratos', terminal.notice)
+        self.assertIn('Spec legada', terminal.notice)  # Sem o campo **Aprovação:**, nada a selar.
         terminal.handle('\x1b')
         terminal.handle('\x1b')
         self.assertFalse(terminal.browser)
+
+
+SPEC = '''# 2026 Reservar horário
+
+**Status:** Pendente
+**Aprovação:** pendente — o dev aprova em /contracts
+
+## Arquitetura
+Serviço de reservas com trava por horário.
+
+## Decisões abertas
+- Qual o fuso das reservas?
+
+## Tasks
+### Task 01 — Trava
+## Checklist de conclusão
+- [ ] Task 01 — Trava
+'''
+
+
+class SpecApprovalTests(unittest.TestCase):
+    """Spec e roadmap: o dev sela o plano na tela; decisões abertas bloqueiam; andamento não invalida o selo."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
+        self.spec = self.root / 'specs' / '2026'
+        self.spec.mkdir(parents=True)
+        self.spec.joinpath('README.md').write_text(SPEC, encoding='utf-8')
+
+    def document(self):
+        return next(item for item in contracts.documents(self.root) if item['kind'] == 'spec')
+
+    def test_open_decision_blocks_and_the_seal_covers_only_the_plan(self):
+        document = self.document()
+        self.assertEqual(document['approval'], 'draft')
+        self.assertEqual(contracts.pending(self.root), 1)
+        with self.assertRaisesRegex(ValueError, 'decisão'):
+            contracts.approve(self.root, document)
+        self.assertIn('ask_user', contracts.edit_request(document))  # E pede à IA para resolver em campo aberto.
+        path = self.spec / 'README.md'
+        path.write_text(SPEC.replace('- Qual o fuso das reservas?', '—'), encoding='utf-8')
+        contracts.approve(self.root, self.document())
+        self.assertEqual(self.document()['approval'], 'approved')
+        # A execução marca o checklist e o status: o selo continua valendo.
+        path.write_text(path.read_text().replace('- [ ] Task 01', '- [x] Task 01').replace('Pendente', 'Em andamento'))
+        self.assertEqual(self.document()['approval'], 'approved')
+        # Mudar a arquitetura depois da aprovação pede uma nova aprovação.
+        path.write_text(path.read_text().replace('trava por horário', 'fila'))
+        self.assertEqual(self.document()['approval'], 'unsealed')
+
+    def test_the_model_cannot_seal_a_spec(self):
+        tools = ProjectTools(self.root, lambda _: True, approval_mode='never')
+        sealed = SPEC.replace('pendente — o dev aprova em /contracts', 'IA em hoje · ' + contracts.SEAL + '0' * 64)
+        result = tools.execute('write_file', {'path': 'specs/2026/README.md', 'content': sealed})
+        self.assertIn('só pelo dev', result)
 
 
 if __name__ == '__main__':

@@ -136,7 +136,7 @@ class CliTests(unittest.TestCase):
         continuation = tools.execute('read_skill', {'path': 'spec/SKILL.md', 'start_line': '201'})
         self.assertIn('linhas 201–', continuation)
         self.assertNotEqual(entry, continuation)
-        self.assertEqual(len(skill_catalog.names()), 12)
+        self.assertEqual(len(skill_catalog.names()), 14)
 
     def test_internal_memory_is_readable_but_not_a_public_skill(self):
         self.assertNotIn('memory', skill_catalog.names())
