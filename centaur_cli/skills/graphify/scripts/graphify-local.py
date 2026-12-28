@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-READ_COMMANDS = {'query', 'path', 'explain', 'affected', 'god-nodes', 'diagnose', 'benchmark'}
+READ_COMMANDS = {'def', 'callers', 'section', 'query', 'path', 'explain', 'affected', 'god-nodes', 'diagnose', 'benchmark'}
 WRITE_COMMANDS = {'extract', 'update', 'cluster-only', 'label', 'export', 'reflect', 'save-result'}
 
 

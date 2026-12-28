@@ -43,15 +43,15 @@ centaur /caminho/do/projeto
 ```
 
 O script baixa o wheel da release mais recente, confere o `SHA256SUMS` e instala em um ambiente
-isolado, sem sudo. `CENTAUR_VERSION=0.10.8` fixa a versão, `CENTAUR_EXTRAS=attachments,computer`
+isolado, sem sudo. `CENTAUR_VERSION=0.13.0` fixa a versão, `CENTAUR_EXTRAS=attachments,computer`
 inclui os extras e `CENTAUR_INSTALLER=pipx` escolhe o instalador. Executar de novo atualiza.
 
-A versão desta entrega é `0.10.8`. O workflow publica wheel, código-fonte e checksums na
-[release `cli-v0.10.8`](https://github.com/Dalistor/Centaur-Driven/releases/tag/cli-v0.10.8).
+A versão desta entrega é `0.13.0`. O workflow publica wheel, código-fonte e checksums na
+[release `cli-v0.13.0`](https://github.com/Dalistor/Centaur-Driven/releases/tag/cli-v0.13.0).
 Para instalar o wheel manualmente com pipx:
 
 ```bash
-pipx install https://github.com/Dalistor/Centaur-Driven/releases/download/cli-v0.10.8/centaur_cli-0.10.8-py3-none-any.whl
+pipx install https://github.com/Dalistor/Centaur-Driven/releases/download/cli-v0.13.0/centaur_cli-0.13.0-py3-none-any.whl
 centaur --version
 centaur /caminho/do/projeto
 ```
@@ -279,7 +279,7 @@ o cursor no rascunho multilinha; PgUp/PgDn e o mouse continuam rolando a convers
 | `/` | **Comando do Centaur**: roda no terminal, sem chamar a IA. Autocomplete com descrição, no início da mensagem. Todo comando local atende por `/nome`; as formas `$nome` antigas continuam aceitas, mas o autocomplete as completa como `/nome`. Um `/comando` digitado errado não é enviado ao modelo: o rodapé sugere o mais próximo. |
 | `/goal <condição>` | Meta do chat: a IA segue trabalhando, turno após turno, até um avaliador independente (chamada sem ferramentas ao mesmo backend) confirmar a condição pela evidência na conversa, julgá-la impossível ou precisar de você. `/goal` mostra o estado, `/goal clear` encerra, `/goal resume` retoma depois do limite de turnos (`CENTAUR_GOAL_TURNS`, padrão 20). Escreva uma condição verificável, como "os testes de `tests/` passam". |
 | Branch por subagente | Em repositório Git, cada subagente que altera arquivos trabalha numa cópia e numa branch próprias (`centaur/<id>-<título>`), criadas do estado atual, inclusive o que não tem commit. O coordenador revisa o diff e integra com `merge_agent_work` (merge de três vias na cópia de trabalho, sem commit); conflito não altera nada. Branches não integradas ficam no repositório para inspeção. Fora do Git, ou abrindo uma subpasta do repositório, o subagente altera a pasta diretamente, como antes. |
-| `/contracts` | Tela de leitura de contratos, roadmaps, specs e implementações, já formatados (regras, aceites, limites, autonomia, decisões abertas e o que mudou desde a versão anterior). `A` aprova o contrato, o roadmap ou a spec selecionada, e é o único jeito de aprovar: as ferramentas do agente recusam gravar `approved` ou o selo de aprovação e alterar versão aprovada. Spec e roadmap guardam no campo `**Aprovação:**` o autor, a data e o hash do plano (arquitetura, tasks, aceite); atualizar status, checklist e andamento não invalida o selo, mudar o plano sim. Decisão aberta bloqueia a aprovação, e `E` pede à IA que a resolva com você em perguntas de resposta livre, retirando cada item respondido da lista. `E` leva ao campo de mensagem um pedido de edição daquele documento; `N` começa um contrato novo a partir do escopo que você escrever. Tab alterna com chats e agentes. |
+| `/contracts` | Tela para ler e aprovar contratos, roadmaps e specs, e ler implementações. A spec aparece na versão em linguagem simples (`resumo.md`); `T` alterna com o plano técnico. `A` aprova o contrato, o roadmap ou a spec selecionada, e é o único jeito de aprovar: as ferramentas de arquivo do agente recusam gravar a aprovação e alterar versão aprovada de contrato. Decisão em aberto bloqueia a aprovação, e `E` pede à IA que a resolva com você em perguntas de resposta livre. `E` também leva ao campo de mensagem um pedido de edição daquele documento; `N` começa um contrato novo a partir do escopo que você escrever. Tab alterna com chats e agentes. |
 | X no menu de agentes | Interromper só o subagente selecionado (e os que ele delegou); o coordenador e os demais continuam e recebem o aviso. Ctrl+C continua parando a árvore inteira. |
 | `Shift+←` ou `/chats` | Abrir os chats salvos da pasta, inclusive durante uma resposta. `←` e `→` editam a mensagem. |
 | `↑` / `↓` e Enter no menu | Selecionar e abrir um chat; outras sessões deste processo continuam trabalhando. |
@@ -821,7 +821,7 @@ funcionam nas tasks delegadas e não dependem do modo de permissões.
 Instale a release com o extra visual, ou atualize a instalação por Git:
 
 ```bash
-pipx install --force 'centaur-cli[attachments] @ git+https://github.com/Dalistor/Centaur-Driven.git@cli-v0.10.8'
+pipx install --force 'centaur-cli[attachments] @ git+https://github.com/Dalistor/Centaur-Driven.git@cli-v0.13.0'
 # Se o Centaur já estiver atualizado e só faltarem as dependências:
 pipx inject centaur-cli Pillow mss jeepney
 ```
@@ -1103,6 +1103,12 @@ $run master/0001
 $check Qual o estado das specs e o próximo passo?
 ```
 
+A spec só é executada depois da sua aprovação em `/contracts`: aprove o contrato e depois a spec, lendo a
+versão em linguagem simples. Sem isso, `$run` abre a tela de leitura em vez de começar, e o CLI recusa
+delegar as tasks e marcar a spec como iniciada. Se objetivo, regras, impacto ou o resumo mudarem depois,
+a aprovação precisa ser refeita; ajustes na divisão de tasks não. Specs que já estavam em andamento
+também precisam de resumo e aprovação para continuar. Comandos de shell não passam por essa trava.
+
 Essas são instruções para as skills dentro da sessão de IA, aceitas no chat do CLI e em clientes
 com as skills instaladas; não são comandos executáveis do shell. Também é possível pedir:
 “Retome a spec 0001 e use agentes nas tasks independentes”. A disponibilidade de agentes
@@ -1142,7 +1148,7 @@ para carregar as instruções novas.
 
 Neste repositório de distribuição, `.centaur/` guarda somente o contexto local e fica fora do versionamento. Nos projetos que usam as skills, siga a política de versionamento das definições, specs e evidências descrita abaixo.
 
-Instale `clean-code` completo no mesmo diretório de skills, caso ausente; não copie apenas `SKILL.md`. Referência da integração: 3.2.0. Não é necessário instalar Graphify nem ai-memory para usar busca direta e registros em arquivos.
+Instale `clean-code` completo no mesmo diretório de skills, caso ausente; não copie apenas `SKILL.md`. Uma cópia das instruções e referências (4.0.0) vem embutida no CLI e só é usada quando não há instalação própria. O `install.sh` traz também o Graphify e o ai-memory (`CENTAUR_COMPANIONS=none` pula); nenhum dos dois é necessário para busca direta e registros em arquivos, e a memória só é ligada com `ai-memory setup`.
 
 ## Skills
 

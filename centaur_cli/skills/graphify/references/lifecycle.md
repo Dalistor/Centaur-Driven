@@ -145,6 +145,8 @@ Regras `depends_on` usam IDs `contrato/REGRA` da versão vigente daquele contrat
 
 Specs são planos finitos e preservam histórico. Estados únicos: `Pendente`, `Em andamento`, `Bloqueada`, `Em revisão`, `Concluída`, `Cancelada`. `Concluída` exige tasks, critérios de aceite, evidências correntes e integração da entrega e das filhas. Publicação é separada, salvo se fizer parte do aceite. Checkboxes sozinhos nunca concluem a spec. `Cancelada` exige decisão explícita.
 
+**Aprovação da spec:** além do contrato, cada spec tem `resumo.md` (linguagem simples, ao lado do README) e só sai de `Pendente` com a aprovação do dev. No terminal Centaur, a tela `/contracts` grava `spec-approval.json` com `by`, `at` e o hash do combinado (resumo, contrato, regras, objetivo, impacto previsto, autonomia/decisões, validação/integração); mudança posterior nesses itens invalida. O agente não grava esse arquivo. Status, tasks, checklist e diferenças do plano não entram no hash. Specs concluídas ou canceladas não precisam de aprovação retroativa; as que estavam em andamento precisam de resumo e aprovação para continuar.
+
 Ao migrar: preservar IDs, READMEs, aprovações e registros históricos; adicionar vínculos novos sem reescrever conclusões antigas. Spec legada sem contrato aparece com verificação desconhecida. Criar contratos inferidos como rascunho; reutilizar requisitos já autorizados apenas com referência. Não gerar contratos fictícios para preencher lacunas. Evoluir primeiro a área solicitada; não exigir conversão integral antes de trabalhar.
 
 ## Consulta no terminal

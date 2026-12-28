@@ -12,7 +12,7 @@ from .history import ChatStore
 from .tools import ProjectTools, LARGE_DELIVERY, glob_matcher
 from .interaction import TurnCancelled
 from .agent_runtime import AgentGroup, AGENT_TOOLS, DEFAULT_WAIT, USER_STOPPED
-from . import worktree
+from . import specs, worktree
 
 COST_TIERS = ('low', 'medium', 'high', 'xhigh', 'max')
 DELEGATE_TASK = {
@@ -343,6 +343,10 @@ class SubagentTools:
         owned = getattr(self.base, 'owned', None)
         if files is not None:
             owned = [*(owned or []), [glob_matcher(item) for item in files]]
+        # O título diz qual spec está em execução; só sem ID nele o texto da task é consultado.
+        blocked = None if explore else specs.waiting(self.root, title, task)
+        if blocked:
+            raise ValueError(specs.refusal(blocked['label']))
         title = self.base.redact(title)
         if arguments.get('diff') is not None:
             task += review_diff(self.workroot, arguments['diff'])

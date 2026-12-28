@@ -53,4 +53,4 @@ include = ["centaur_cli*"]
 namespaces = false
 
 [tool.setuptools.package-data]
-centaur_cli = ["skills/*/SKILL.md", "skills/*/references/*", "skills/*/scripts/*.py", "skills/*/scripts/*.sh", "skills/*/templates/*", "skills/_internal/*/SKILL.md", "skills/_internal/*/references/*", "skills/_internal/*/scripts/*.py", "skills/_internal/*/scripts/*.sh", "skills/_internal/*/templates/*"]
+centaur_cli = ["skills/*/SKILL.md", "skills/*/references/*", "skills/*/scripts/*.py", "skills/*/scripts/*.sh", "skills/*/templates/*", "skills/_internal/*/SKILL.md", "skills/_internal/*/references/*", "skills/_internal/*/scripts/*.py", "skills/_internal/*/scripts/*.sh", "skills/_internal/*/templates/*", "skills/_internal/clean-code/LICENSE", "skills/_internal/clean-code/ORIGEM.md", "skills/_internal/clean-code/references/*/*.md"]

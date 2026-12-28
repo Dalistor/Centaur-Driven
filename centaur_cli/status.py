@@ -27,19 +27,22 @@ def inside(root, path):
     return resolved
 
 
+def workspace_scopes(root):
+    workspace_path = inside(root, '.centaur/workspace.json')
+    if not workspace_path.exists():
+        legacy = '.centaur/specs' if (root / '.centaur/specs').exists() else 'specs'
+        return {'master': {'specs': legacy}}
+    scopes = json.loads(workspace_path.read_text(encoding='utf-8'))['scopes']
+    if not isinstance(scopes, dict) or not scopes or 'master' not in scopes:
+        raise ValueError('workspace exige escopos e master')
+    return scopes
+
+
 def snapshot(root):
     root = Path(root).resolve()
     warnings, specs = [], {}
     try:
-        workspace_path = inside(root, '.centaur/workspace.json')
-        if workspace_path.exists():
-            workspace = json.loads(workspace_path.read_text(encoding='utf-8'))
-            scopes = workspace['scopes']
-            if not isinstance(scopes, dict) or not scopes or 'master' not in scopes:
-                raise ValueError('workspace exige escopos e master')
-        else:
-            legacy = '.centaur/specs' if (root / '.centaur/specs').exists() else 'specs'
-            scopes = {'master': {'specs': legacy}}
+        scopes = workspace_scopes(root)
     except (OSError, ValueError, KeyError, TypeError) as error:
         return {'specs': {}, 'warnings': [f'Workspace inválido: {error}']}
     for scope, config in scopes.items():

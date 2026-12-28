@@ -4,8 +4,10 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from centaur_cli import contracts
+from centaur_cli import contracts, specs
 from centaur_cli.history import ChatStore
+from centaur_cli.openrouter import ModelReply
+from centaur_cli.subagents import SubagentTools
 from centaur_cli.terminal import Terminal
 from centaur_cli.tools import ProjectTools
 from test_terminal_settings import Screen
@@ -78,7 +80,7 @@ class ContractTests(unittest.TestCase):
         self.assertTrue(terminal.browser and terminal.browser_mode == 'contracts')
         screen = Screen((34, 120))
         terminal.view.draw(screen, terminal)
-        for expected in ('1 aguardando sua aprovação', 'agendamento v1', 'SPECS', 'O QUE SERÁ FEITO', 'RES-01'):
+        for expected in ('2 aguardando sua aprovação', 'agendamento v1', 'SPECS', 'O QUE SERÁ FEITO', 'RES-01'):
             self.assertIn(expected, screen.text())
         terminal.handle('a')
         self.assertIn('decisão(ões) aberta(s)', terminal.notice)
@@ -120,15 +122,132 @@ class ContractTests(unittest.TestCase):
         terminal.view.draw(screen, terminal)
         self.assertIn('Texto forte.', screen.text())
         terminal.handle('a')
-        self.assertIn('Spec legada', terminal.notice)  # Sem o campo **Aprovação:**, nada a selar.
+        self.assertIn('falta a versão em linguagem simples', terminal.notice)
         terminal.handle('\x1b')
         terminal.handle('\x1b')
         self.assertFalse(terminal.browser)
 
 
-SPEC = '''# 2026 Reservar horário
+PLAN = """# Reserva técnica
 
 **Status:** Pendente
+**Contrato:** agendamento@1
+**Regras:** RES-01
+
+## Objetivo e demonstração
+Impedir reserva dupla.
+
+## Tasks
+### Task 01 — Trava
+
+## Checklist de conclusão
+- [ ] Task 01
+"""
+
+
+class SpecApprovalTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
+        self.contract = self.root / '.centaur/contracts/agendamento/v001.json'
+        self.spec = self.root / '.centaur/specs/0001'
+        self.contract.parent.mkdir(parents=True)
+        self.spec.mkdir(parents=True)
+        self.contract.write_text(json.dumps(contract()), encoding='utf-8')
+        (self.spec / 'README.md').write_text(PLAN, encoding='utf-8')
+        (self.spec / 'resumo.md').write_text('# Sem horário duplicado\n\nA segunda pessoa recebe um aviso.\n', encoding='utf-8')
+
+    def document(self, kind='spec'):
+        return next(item for item in contracts.documents(self.root) if item['kind'] == kind)
+
+    def approve_both(self):
+        contracts.approve(self.root, self.document('contract'))
+        contracts.approve(self.root, self.document())
+
+    def test_run_opens_the_plain_reading_and_starts_only_after_the_dev_approves(self):
+        terminal = Terminal(self.root, 'model', ChatStore(self.root), None)
+        started = []
+        terminal.start_work = lambda: started.append(True)
+        for command in ('$run master/0001', '/run 0001'):
+            terminal.browser, terminal.draft = False, command
+            terminal.submit()
+            self.assertTrue(terminal.browser and terminal.browser_mode == 'contracts')
+            self.assertEqual((started, terminal.draft), ([], command))
+        screen = Screen((34, 120))
+        terminal.view.draw(screen, terminal)
+        for expected in ('Sem horário duplicado', 'A segunda pessoa recebe um aviso', 'precisa da sua aprovação'):
+            self.assertIn(expected, screen.text())
+        self.assertNotIn('Impedir reserva dupla', screen.text())
+        terminal.handle('t')
+        screen = Screen((34, 120))
+        terminal.view.draw(screen, terminal)
+        self.assertIn('Impedir reserva dupla', screen.text())
+        terminal.handle('a')
+        self.assertIn('aprove antes o contrato agendamento v1', terminal.notice)
+        contracts.approve(self.root, self.document('contract'))
+        terminal.refresh_browser()
+        terminal.handle('a')
+        summary = self.spec / 'resumo.md'
+        original = summary.read_text(encoding='utf-8')
+        summary.write_text('# Outra coisa', encoding='utf-8')
+        terminal.refresh_browser()
+        terminal.handle('y')  # O texto trocou entre o A e a confirmação: nada é aprovado.
+        self.assertIn('mudou', terminal.notice)
+        self.assertEqual(self.document()['state'], 'draft')
+        summary.write_text(original, encoding='utf-8')
+        terminal.refresh_browser()
+        terminal.handle('a')
+        terminal.handle('y')
+        self.assertEqual(self.document()['state'], 'approved')
+        terminal.handle('\x1b')
+        terminal.draft = '$run master/0001'
+        terminal.submit()
+        self.assertEqual(started, [True])
+
+    def test_the_agent_cannot_approve_nor_start_an_unapproved_spec(self):
+        tools = ProjectTools(self.root, lambda description: True)
+        readme = {'path': '.centaur/specs/0001/README.md', 'old_string': 'Pendente', 'new_string': 'Em andamento'}
+        self.assertIn('só pelo dev', tools.execute('write_file', {'path': '.centaur/specs/0001/spec-approval.json', 'content': '{}'}))
+        tools.execute('read_file', {'path': readme['path']})
+        self.assertIn('ainda não tem a aprovação', tools.execute('edit_file', readme))
+        self.approve_both()
+        self.assertNotIn('Erro', tools.execute('edit_file', readme))
+        self.assertEqual(self.document()['state'], 'approved')  # Andamento não desfaz a aprovação.
+        tools.execute('edit_file', {**readme, 'old_string': '- [ ] Task 01', 'new_string': '- [x] Task 01'})
+        self.assertEqual(self.document()['state'], 'approved')
+        tools.execute('edit_file', {**readme, 'old_string': 'Impedir reserva dupla', 'new_string': 'Trocar o banco'})
+        self.assertEqual(self.document()['state'], 'unsealed')
+
+    def test_delegation_is_refused_until_the_cited_spec_is_approved(self):
+        self.assertEqual(specs.waiting(self.root, 'master/0001 — Task 01', '')['label'], 'master/0001')
+        self.assertEqual(specs.waiting(self.root, 'Task 01', 'Leia .centaur/specs/0001/README.md')['label'], 'master/0001')
+        self.assertIsNone(specs.waiting(self.root, 'master/00012 — Task 01', 'texto livre'))
+        class Client:
+            def complete(inner, *args, **kwargs):
+                return ModelReply({'role': 'assistant', 'content': 'Relatório'}, 'provider/model')
+        tools = SubagentTools(ProjectTools(self.root, lambda _: False), Client(), 'a' * 32, lambda _: None)
+        task = {'title': 'master/0001 — Task 01', 'task': 'Criar a trava'}
+        self.assertIn('ainda não tem a aprovação', tools.execute('delegate_task', task))
+        self.assertEqual(json.loads(tools.execute('delegate_task', {**task, 'mode': 'explore'}))['status'], 'reported')
+        self.approve_both()
+        self.assertEqual(json.loads(tools.execute('delegate_task', task))['status'], 'reported')
+
+    def test_open_decision_in_the_plan_blocks_and_architecture_is_part_of_the_agreement(self):
+        readme = self.spec / 'README.md'
+        plan = PLAN + '\n## Arquitetura\nTrava por horário.\n\n## Decisões abertas\n- Qual o fuso?\n'
+        readme.write_text(plan, encoding='utf-8')
+        contracts.approve(self.root, self.document('contract'))
+        with self.assertRaisesRegex(ValueError, 'decisão'):
+            contracts.approve(self.root, self.document())
+        readme.write_text(plan.replace('- Qual o fuso?', '—'), encoding='utf-8')
+        contracts.approve(self.root, self.document())
+        readme.write_text(readme.read_text(encoding='utf-8').replace('Trava por horário', 'Fila'), encoding='utf-8')
+        self.assertEqual(self.document()['state'], 'unsealed')
+
+ROADMAP = """# Agenda completa
+
+**Status:** Proposto
 **Aprovação:** pendente — o dev aprova em /contracts
 
 ## Arquitetura
@@ -137,49 +256,41 @@ Serviço de reservas com trava por horário.
 ## Decisões abertas
 - Qual o fuso das reservas?
 
-## Tasks
-### Task 01 — Trava
-## Checklist de conclusão
-- [ ] Task 01 — Trava
-'''
+## Andamento
+"""
 
 
-class SpecApprovalTests(unittest.TestCase):
-    """Spec e roadmap: o dev sela o plano na tela; decisões abertas bloqueiam; andamento não invalida o selo."""
+class RoadmapApprovalTests(unittest.TestCase):
+    """Roadmap: o dev sela o plano na tela; decisões abertas bloqueiam; andamento não invalida o selo."""
 
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name).resolve()
-        self.spec = self.root / 'specs' / '2026'
-        self.spec.mkdir(parents=True)
-        self.spec.joinpath('README.md').write_text(SPEC, encoding='utf-8')
+        self.path = self.root / '.centaur/roadmaps/v1/README.md'
+        self.path.parent.mkdir(parents=True)
+        self.path.write_text(ROADMAP, encoding='utf-8')
 
     def document(self):
-        return next(item for item in contracts.documents(self.root) if item['kind'] == 'spec')
+        return next(item for item in contracts.documents(self.root) if item['kind'] == 'roadmap')
 
     def test_open_decision_blocks_and_the_seal_covers_only_the_plan(self):
-        document = self.document()
-        self.assertEqual(document['approval'], 'draft')
         self.assertEqual(contracts.pending(self.root), 1)
         with self.assertRaisesRegex(ValueError, 'decisão'):
-            contracts.approve(self.root, document)
-        self.assertIn('ask_user', contracts.edit_request(document))  # E pede à IA para resolver em campo aberto.
-        path = self.spec / 'README.md'
-        path.write_text(SPEC.replace('- Qual o fuso das reservas?', '—'), encoding='utf-8')
+            contracts.approve(self.root, self.document())
+        self.assertIn('ask_user', contracts.edit_request(self.document()))
+        self.path.write_text(ROADMAP.replace('- Qual o fuso das reservas?', '—'), encoding='utf-8')
         contracts.approve(self.root, self.document())
-        self.assertEqual(self.document()['approval'], 'approved')
-        # A execução marca o checklist e o status: o selo continua valendo.
-        path.write_text(path.read_text().replace('- [ ] Task 01', '- [x] Task 01').replace('Pendente', 'Em andamento'))
-        self.assertEqual(self.document()['approval'], 'approved')
-        # Mudar a arquitetura depois da aprovação pede uma nova aprovação.
-        path.write_text(path.read_text().replace('trava por horário', 'fila'))
-        self.assertEqual(self.document()['approval'], 'unsealed')
+        self.assertEqual(self.document()['state'], 'approved')
+        self.path.write_text(self.path.read_text() + 'M1 em andamento\n')
+        self.assertEqual(self.document()['state'], 'approved')
+        self.path.write_text(self.path.read_text().replace('trava por horário', 'fila'))
+        self.assertEqual(self.document()['state'], 'unsealed')
 
-    def test_the_model_cannot_seal_a_spec(self):
+    def test_the_model_cannot_seal_a_roadmap(self):
         tools = ProjectTools(self.root, lambda _: True, approval_mode='never')
-        sealed = SPEC.replace('pendente — o dev aprova em /contracts', 'IA em hoje · ' + contracts.SEAL + '0' * 64)
-        result = tools.execute('write_file', {'path': 'specs/2026/README.md', 'content': sealed})
+        sealed = ROADMAP.replace('pendente — o dev aprova em /contracts', 'IA em hoje · ' + contracts.SEAL + '0' * 64)
+        result = tools.execute('write_file', {'path': '.centaur/roadmaps/v1/README.md', 'content': sealed})
         self.assertIn('só pelo dev', result)
 
 

@@ -1,12 +1,11 @@
 # Changelog
 
-## Não lançado
+## 0.13.0 — 2026-12-27
 
-- Aprovação de spec e roadmap na tela `/contracts`, como já era com contratos: o template da spec ganha
-  `**Aprovação:**`, `## Arquitetura` e `## Decisões abertas`; `A` grava autor, data e o hash do plano.
-  Status, checklist e andamento não invalidam o selo; mudar arquitetura, tasks ou aceite pede nova
-  aprovação. `$run` só executa spec aprovada (specs legadas, sem o campo, seguem utilizáveis), e o agente
-  não consegue gravar o selo.
+- Roadmap também é aprovado na tela `/contracts`: `A` grava autor, data e o hash do plano no campo
+  `**Aprovação:**`; atualizar andamento não invalida o selo, mudar marcos ou arquitetura sim.
+- Spec ganha as seções `## Arquitetura` (parte do que o dev aprova) e `## Decisões abertas`, que bloqueia
+  a aprovação enquanto houver item.
 - Dúvida que bloqueia aprovação vira pergunta com campo de resposta livre (`ask_user` sem opções). A
   resposta volta com o lembrete de registrar a decisão e retirar o item das decisões abertas, e `E` na
   tela pede exatamente isso quando há pendência.
@@ -23,6 +22,21 @@
 - Nova linha: o Centaur pergunta ao terminal se ele distingue Shift+Enter (protocolo kitty ou
   modifyOtherKeys) e o rodapé mostra o atalho que funciona; no GNOME Terminal em Wayland, Alt+Enter.
 
+## 0.12.0 — 2026-12-26
+
+- `clean-code` (instruções e referências) embutida em `_internal/clean-code/` como reserva quando não há instalação própria.
+- `install.sh` instala Graphify e ai-memory 3.8.2 (`CENTAUR_COMPANIONS=none` pula).
+- Memória usável sem MCP por `ai-memory call`; adaptador do Graphify aceita `def`, `callers` e `section`.
+- `implement`, `tdd` e `run` reescritas de forma mais curta, com as mesmas regras e passos.
+
+## 0.11.0 — 2026-12-25
+
+- Spec também precisa da aprovação do dev para ser executada. Ela ganha uma versão em linguagem simples
+  (`resumo.md`), que é o que a tela `/contracts` mostra e `A` aprova; `T` alterna com o plano técnico.
+  Sem aprovação, `$run` abre a leitura em vez de começar e o CLI recusa delegar as tasks ou marcar a
+  spec como iniciada. Mudou o combinado, a aprovação é refeita. Specs em andamento também precisam dela.
+- Conversa um nível acima do código: progresso, perguntas e relatos descrevem o efeito para quem usa, sem
+  nomes de função, arquivo, regra ou estado interno, salvo quando o dev precisa deles ou pede.
 - Origem das mensagens explícita para o modelo, no estilo do Grok Build: a fala do usuário chega
   sempre dentro de `<user_query>`, e um turno sem essa marca não é ele. Relatório ou recado de
   subagente que chega durante um lote de ferramentas segue dentro do último resultado do lote, em

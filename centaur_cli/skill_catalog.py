@@ -68,7 +68,8 @@ def dependency_root(project_root):
     candidates = [Path(project_root) / '.centaur/skills/clean-code',
                   Path.home() / '.agents/skills/clean-code',
                   Path.home() / '.codex/skills/clean-code',
-                  Path.home() / '.claude/skills/clean-code']
+                  Path.home() / '.claude/skills/clean-code',
+                  SKILL_ROOT / '_internal' / 'clean-code']  # Cópia embutida: só sem instalação própria.
     return next((path for path in candidates if (path / 'SKILL.md').is_file()), None)
 
 
