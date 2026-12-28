@@ -12,6 +12,25 @@ KEY_NEWLINE, KEY_IGNORE, KEY_PASTE_START = 0x110000, 0x110001, 0x110002
 KEY_FOCUS_IN, KEY_FOCUS_OUT = 0x110003, 0x110004
 KEY_OUTPUT_ACK = 0x110005  # Resposta do terminal ao pedido de estado: ele consumiu tudo o que foi escrito antes.
 OUTPUT_PROBE = '\x1b[5n'
+# Pergunta ao terminal se ele fala o protocolo kitty (CSI ? u) e o nível de modifyOtherKeys (XTQMODKEYS).
+# Quem responde distingue Shift+Enter de Enter; quem não responde (GNOME Terminal/VTE < 0.80, por exemplo)
+# manda o mesmo byte para os dois, e a dica de nova linha passa a ser Alt+Enter.
+SUPPORT_QUERY = '\x1b[?u\x1b[?4m'
+# O que o terminal mostrou saber: resposta às consultas ou um Enter modificado já recebido.
+SUPPORT = {'kitty': False, 'modify_other_keys': 0, 'modified_enter': False}
+
+
+def distinguishes_shift_enter():
+    if SUPPORT['kitty'] or SUPPORT['modify_other_keys'] >= 2 or SUPPORT['modified_enter']:
+        return True
+    if SHIFT.enabled and not SHIFT.ready:
+        SHIFT.connect()
+    return bool(SHIFT.enabled and SHIFT.library and SHIFT.codes)
+
+
+def newline_hint():
+    """O atalho de nova linha que funciona neste terminal, para o rodapé."""
+    return 'Shift+Enter' if distinguishes_shift_enter() else 'Alt+Enter'
 
 
 @dataclass(frozen=True)
@@ -106,7 +125,14 @@ def decode_sequence(sequence):
         return KEY_NEWLINE  # Legacy Alt+Enter / custom terminal mapping.
     if sequence == '[200~':
         return KEY_PASTE_START
-    if sequence == '[201~' or re.fullmatch(r'\[\?\d+u', sequence):
+    if re.fullmatch(r'\[\?\d+u', sequence):
+        SUPPORT['kitty'] = True  # Resposta à consulta: o terminal fala o protocolo kitty.
+        return KEY_IGNORE
+    modify = re.fullmatch(r'\[>4;?(\d*)m', sequence)
+    if modify:
+        SUPPORT['modify_other_keys'] = int(modify.group(1) or 0)
+        return KEY_IGNORE
+    if sequence == '[201~':
         return KEY_IGNORE
     functional = re.fullmatch(r'\[1;(\d+)([ABCDHF])', sequence)
     if functional:
@@ -134,6 +160,8 @@ def decode_sequence(sequence):
     if code == 13 and bits in (0, 1, 4, 5):
         if kitty and event == '2' and not bits & 1:
             return KEY_IGNORE  # An explicit repeat must never submit a draft.
+        if bits & 1:
+            SUPPORT['modified_enter'] = True
         return KEY_NEWLINE if bits & 1 else '\r'
     if bits & 4 and not bits & ~5 and 64 <= code <= 127:
         return chr(code & 31)

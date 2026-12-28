@@ -15,7 +15,10 @@ from . import specs
 
 # A referência de uma aprovação feita na tela carrega o hash do conteúdo aprovado: qualquer mudança depois a invalida.
 SEAL = specs.SEAL
-KINDS = {'contract': 'CONTRATOS', 'spec': 'SPECS', 'implement': 'IMPLEMENTAÇÕES'}
+KINDS = {'contract': 'CONTRATOS', 'roadmap': 'ROADMAPS', 'spec': 'SPECS', 'implement': 'IMPLEMENTAÇÕES'}
+# O roadmap é Markdown: a aprovação fica no campo **Aprovação:** e o selo cobre o plano, não o andamento.
+APPROVAL_LINE = re.compile(r'^\*\*Aprovação:\*\*[ \t]*(.*)$', re.M)
+PROGRESS_SECTIONS = ('Andamento',)
 STATES = {'draft': '● aguarda aprovação', 'approved': '✓ aprovado', 'unsealed': '! aprovação não conferida',
           'retired': '○ retirado', 'invalid': '! inválido', 'closed': '○ encerrada'}
 WAITING = specs.WAITING
@@ -56,9 +59,39 @@ def parsed(text):
     return data if isinstance(data, dict) else None
 
 
+def plan_fingerprint(text):
+    """Hash do plano de um roadmap: sem a linha de aprovação, o status e as seções de andamento."""
+    kept, skipping = [], False
+    for line in str(text).splitlines():
+        heading = re.match(r'^##\s+(.+?)\s*$', line)
+        if heading:
+            skipping = heading.group(1) in PROGRESS_SECTIONS
+        if skipping or re.match(r'^\*\*(Status|Aprovação):\*\*', line):
+            continue
+        kept.append(line.rstrip())
+    return hashlib.sha256('\n'.join(kept).strip().encode('utf-8')).hexdigest()
+
+
+def markdown_state(text):
+    """None sem o campo; senão draft, approved ou unsealed (plano mudou depois do selo)."""
+    match = APPROVAL_LINE.search(str(text or ''))
+    if not match:
+        return None
+    seal = re.search(re.escape(SEAL) + r'([0-9a-f]{64})', match.group(1))
+    if not seal:
+        return 'draft'
+    return 'approved' if seal.group(1) == plan_fingerprint(text) else 'unsealed'
+
+
 def guard(root, relative, before, content):
-    """Recusa o que só o dev pode fazer: aprovar contrato ou spec, alterar versão aprovada e iniciar spec sem aprovação."""
+    """Recusa o que só o dev pode fazer: aprovar contrato, spec ou roadmap, alterar versão aprovada e iniciar spec sem aprovação."""
     specs.guard(root, relative, before, content)
+    path = Path(relative)
+    if path.suffix.lower() == '.md' and 'roadmaps' in path.parts:
+        after_line, before_line = APPROVAL_LINE.search(content or ''), APPROVAL_LINE.search(before or '')
+        if after_line and SEAL in after_line[0] and (not before_line or before_line[0] != after_line[0]):
+            raise ValueError('A aprovação de roadmap é registrada só pelo dev, na tela /contracts: mantenha '
+                             '"**Aprovação:** pendente" e peça a ele para ler e aprovar.')
     if not is_contract(relative):
         return
     if (parsed(before) or {}).get('status') == 'approved':
@@ -78,13 +111,42 @@ def author(root):
     return name or getpass.getuser()
 
 
+def write_atomic(path, text):
+    temporary = path.with_name(f'.{path.name}.{uuid4().hex[:8]}.tmp')
+    try:
+        temporary.write_text(text, encoding='utf-8')
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def approve_roadmap(root, document):
+    """Sela o plano do roadmap: autor, data e o hash do plano no campo **Aprovação:**."""
+    path = Path(document['path'])
+    text = path.read_text(encoding='utf-8')
+    if text != document['data']['plan']:
+        raise ValueError('o roadmap mudou depois que você o abriu; releia antes de aprovar')
+    by, at = author(root), datetime.now(timezone.utc).isoformat(timespec='seconds')
+    line = f'**Aprovação:** {by} em {at[:16].replace("T", " ")} UTC · {SEAL}{plan_fingerprint(text)}'
+    write_atomic(path, APPROVAL_LINE.sub(lambda _: line, text, count=1))
+    return {'by': by, 'at': at}
+
+
 def obstacle(root, document):
     """Por que este documento não pode ser aprovado agora; vazio quando pode."""
-    if document['kind'] not in ('contract', 'spec'):
+    if document['kind'] not in ('contract', 'roadmap', 'spec'):
         return 'registros de implementação não têm aprovação'
+    if document['kind'] == 'roadmap' and not document['state']:
+        return 'falta o campo **Aprovação:** neste roadmap; peça à IA com E'
     if document['state'] not in WAITING:
         return 'não está aguardando aprovação (' + STATES.get(document['state'], document['state']).lstrip('✓○! ') + ')'
     data = document['data']
+    if document['kind'] != 'contract':
+        decisions = specs.open_decisions(data['plan'])
+        if decisions:
+            return f'há {len(decisions)} decisão(ões) aberta(s); peça à IA para resolvê-las com E'
+        if document['kind'] == 'roadmap':
+            return ''
     if document['kind'] == 'spec':
         if not data['summary'].strip():
             return 'falta a versão em linguagem simples desta spec; peça à IA com E'
@@ -109,6 +171,12 @@ def read_contract(path):
 def reading(document):
     """Identifica o conteúdo que o dev tem na tela, para não aprovar outro que o substituiu."""
     data = document['data']
+    if document['kind'] != 'contract':
+        decisions = specs.open_decisions(data['plan'])
+        if decisions:
+            return f'há {len(decisions)} decisão(ões) aberta(s); peça à IA para resolvê-las com E'
+        if document['kind'] == 'roadmap':
+            return ''
     if document['kind'] == 'spec':
         return specs.fingerprint(document['label'], data['plan'], data['summary'])
     return fingerprint(data) if data else ''
@@ -119,6 +187,8 @@ def approve(root, document):
     reason = obstacle(root, document)
     if reason:
         raise ValueError(reason)
+    if document['kind'] == 'roadmap':
+        return approve_roadmap(root, document)
     if document['kind'] == 'spec':
         return specs.approve(document, author(root))
     path = Path(document['path'])
@@ -128,12 +198,8 @@ def approve(root, document):
     data['status'] = 'approved'
     data['approval'] = {'by': author(root), 'at': datetime.now(timezone.utc).isoformat(timespec='seconds'),
                         'reference': SEAL + fingerprint(data)}
-    temporary = path.with_name(f'.{path.name}.{uuid4().hex[:8]}.tmp')
-    try:
-        temporary.write_text(json.dumps(data, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
-        temporary.replace(path)
-    finally:
-        temporary.unlink(missing_ok=True)
+    write_atomic(path, json.dumps(data, ensure_ascii=False, indent=2) + '\n')
+    data['kind'] = 'contract'
     return data
 
 
@@ -166,6 +232,15 @@ def documents(root):
                           'state': current, 'label': f'{directory.name} v{version_of(path)}',
                           'title': str((data or {}).get('title') or directory.name),
                           'previous': next((earlier for _, earlier in reversed(loaded[:index]) if earlier), None)})
+    for path in sorted((root / '.centaur' / 'roadmaps').glob('*/README.md')):
+        try:
+            text = path.read_text(encoding='utf-8')
+        except (OSError, UnicodeError):
+            continue
+        heading = re.search(r'^#\s+(.+)', text, re.M)
+        found.append({'kind': 'roadmap', 'path': path, 'relative': path.relative_to(root).as_posix(), 'data': {'plan': text},
+                      'state': markdown_state(text) or '', 'label': path.parent.name,
+                      'title': heading.group(1).strip() if heading else path.parent.name, 'previous': None})
     found += specs.documents(root)
     records = sorted((root / '.centaur' / 'implements').glob('*/README.md'), reverse=True)[:IMPLEMENT_LIMIT]
     for path in records:
@@ -241,6 +316,15 @@ def render(document, width, technical=False):
         except OSError as error:
             return [TranscriptLine(f'Não foi possível ler {document["relative"]}: {error}', 'warning')]
         add(document['relative'], 'muted')
+        approval = document['state'] if document['kind'] == 'roadmap' else ''
+        if approval == 'approved':
+            add('✓ plano aprovado · o conteúdo confere com a aprovação', 'ok')
+        elif approval == 'unsealed':
+            add('! o plano mudou depois da aprovação · leia e use A para aprovar de novo', 'warning')
+        elif approval == 'draft':
+            decisions = specs.open_decisions(body)
+            add(f'● aguarda sua aprovação · {len(decisions)} decisão(ões) aberta(s): E pede à IA para resolver' if decisions
+                else '● aguarda sua aprovação · revise marcos e arquitetura e use A para aprovar', 'warning')
         add()
         from .markdown import render as render_markdown  # Tardio: a tela importa as ferramentas, que importam este módulo.
         return lines + list(render_markdown(body, width, 'text', ''))
@@ -295,6 +379,14 @@ def render(document, width, technical=False):
 
 def edit_request(document):
     """Início do pedido de edição que vai para o campo de mensagem; o dev completa com o que quer mudar."""
+    if document['kind'] in ('spec', 'roadmap'):
+        decisions = specs.open_decisions(document['data']['plan'])
+        skill = '$roadmap' if document['kind'] == 'roadmap' else '$spec'
+        if decisions:
+            return (f'{skill} Resolva comigo as {len(decisions)} decisão(ões) aberta(s) de {document["relative"]}, uma pergunta '
+                    'por vez com ask_user em campo aberto; registre cada resposta no plano e retire-a de "Decisões abertas". ')
+        if document['kind'] == 'roadmap':
+            return f'$roadmap Edite o plano de {document["relative"]} (a aprovação será pedida de novo). Alteração: '
     if document['kind'] == 'spec':
         if not document['data']['summary'].strip():
             return (f'$spec Escreva a versão em linguagem simples ({specs.SUMMARY}) da spec {document["label"]} '
@@ -303,6 +395,10 @@ def edit_request(document):
     if document['kind'] != 'contract' or document['data'] is None:
         return f'Edite {document["relative"]}. Alteração: '
     data = document['data']
+    if document['state'] == 'draft' and data.get('decisions'):
+        return (f'$spec Resolva comigo as {len(data["decisions"])} decisão(ões) aberta(s) do contrato {data.get("id")} '
+                f'v{data.get("version")} ({document["relative"]}), uma pergunta por vez com ask_user em campo aberto; '
+                'registre cada resposta nas regras, limites ou autonomia e retire-a de decisions. ')
     if document['state'] == 'draft':
         return f'$spec Edite o contrato {data.get("id")} v{data.get("version")} ({document["relative"]}), ainda em rascunho. Alteração: '
     return (f'$spec Crie a próxima versão, em rascunho, do contrato {data.get("id")} a partir de {document["relative"]}, '

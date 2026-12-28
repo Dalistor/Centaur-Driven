@@ -317,6 +317,22 @@ class WheelTests(unittest.TestCase):
         self.assertEqual(self.terminal.wheel(down, self.reader(up)), (False, up))
         self.assertEqual(self.terminal.wheel('a', self.reader(up)), (False, None))
 
+    def test_smooth_scroll_waits_longer_for_the_second_arrow_only_on_a_single_line_draft(self):
+        from centaur_cli.terminal import WHEEL_GAP, WHEEL_SMOOTH_GAP
+        waits = []
+
+        def reader(*keys):
+            keys = list(keys)
+            return lambda seconds: (waits.append(seconds), keys.pop(0) if keys else None)[1]
+        up = curses.KEY_UP
+        # Uma seta por quadro (touchpad, Wayland): a segunda chega depois do intervalo antigo de 8 ms.
+        self.assertEqual(self.terminal.wheel(up, reader(up)), (True, None))
+        self.assertEqual(waits[0], WHEEL_SMOOTH_GAP)
+        self.terminal.wheel_until, waits[:] = 0, []
+        self.terminal.draft = 'linha um\nlinha dois'  # No texto de várias linhas, ↑ move o cursor: sem espera extra.
+        self.terminal.wheel(up, reader())
+        self.assertEqual(waits[0], WHEEL_GAP)
+
     def test_wheel_never_steals_arrows_from_lists_or_mouse_mode(self):
         up = curses.KEY_UP
         for attribute, value in (('mouse_enabled', True), ('browser', True), ('rename_target', {'id': 'x'})):
@@ -333,3 +349,27 @@ class WheelTests(unittest.TestCase):
         self.assertEqual(self.terminal.scroll, 2)
         self.terminal.wheel(curses.KEY_DOWN, self.reader(*[curses.KEY_DOWN] * 5))
         self.assertEqual(self.terminal.scroll, 0)
+
+
+class NewlineHintTests(unittest.TestCase):
+    """A dica de nova linha mostra o atalho que funciona no terminal: Shift+Enter só onde ele é distinguível."""
+
+    def setUp(self):
+        from centaur_cli import keyboard
+        self.keyboard = keyboard
+        saved = dict(keyboard.SUPPORT), keyboard.SHIFT.enabled
+        self.addCleanup(lambda: (keyboard.SUPPORT.update(saved[0]), setattr(keyboard.SHIFT, 'enabled', saved[1])))
+        keyboard.SUPPORT.update(kitty=False, modify_other_keys=0, modified_enter=False)
+        keyboard.SHIFT.enabled = False
+
+    def test_terminal_answers_decide_the_hint(self):
+        keyboard = self.keyboard
+        self.assertEqual(keyboard.newline_hint(), 'Alt+Enter')  # GNOME Terminal/VTE: Enter e Shift+Enter iguais.
+        self.assertEqual(keyboard.decode_sequence('[>4;2m'), keyboard.KEY_IGNORE)
+        self.assertEqual(keyboard.newline_hint(), 'Shift+Enter')
+        keyboard.SUPPORT['modify_other_keys'] = 0
+        self.assertEqual(keyboard.decode_sequence('[?1u'), keyboard.KEY_IGNORE)
+        self.assertTrue(keyboard.SUPPORT['kitty'])
+        keyboard.SUPPORT['kitty'] = False
+        self.assertEqual(keyboard.decode_sequence('[13;2u'), keyboard.KEY_NEWLINE)
+        self.assertEqual(keyboard.newline_hint(), 'Shift+Enter')

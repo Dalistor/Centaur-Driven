@@ -7,6 +7,7 @@ from unittest.mock import patch
 from centaur_cli.agent import project_prompt
 from centaur_cli.completion import COMMANDS, SkillCompletion, canonical, unknown_command
 from centaur_cli.history import ChatStore
+from centaur_cli import skill_catalog
 from centaur_cli.skill_catalog import additional_names
 from centaur_cli.terminal import Terminal, bell_wanted
 from centaur_cli.tools import ProjectTools
@@ -112,7 +113,7 @@ class CompletionTests(unittest.TestCase):
         with patch('centaur_cli.terminal.threading.Thread') as thread:
             self.terminal.handle('\t')
             thread.assert_not_called()
-        self.assertEqual(self.terminal.draft, '$compact ')
+        self.assertEqual(self.terminal.draft, '/compact ')  # Comando local completa com /, mesmo digitado com $.
         self.assertFalse(self.terminal.busy)
 
     def test_local_config_and_credits_execute_without_second_enter(self):
@@ -137,6 +138,8 @@ class CompletionTests(unittest.TestCase):
 
     def test_arrows_select_tab_inserts_and_escape_allows_literal_text(self):
         self.type('$')
+        self.terminal.completion.update(self.terminal.draft)
+        self.assertEqual(self.terminal.completion.options, skill_catalog.names())  # $ sozinho lista só skills.
         self.terminal.handle(curses.KEY_DOWN)
         choice = self.terminal.completion.options[1]
         self.terminal.handle('\t')
@@ -223,7 +226,7 @@ class CompletionTests(unittest.TestCase):
         self.type('$ru')
         self.terminal.handle(curses.KEY_BACKSPACE)
         self.terminal.completion.update(self.terminal.draft)
-        self.assertEqual(self.terminal.completion.options, ['run'])
+        self.assertEqual(self.terminal.completion.options, ['roadmap', 'run'])
         self.terminal.handle('\x15')
         self.type('$sp')
         self.terminal.completion.update(self.terminal.draft)
@@ -235,7 +238,7 @@ class CompletionTests(unittest.TestCase):
         self.assertEqual(self.terminal.completion.options, ['start-project', 'status'])
         self.terminal.handle(curses.KEY_DOWN)
         self.terminal.handle('\t')
-        self.assertEqual(self.terminal.draft, '$status ')
+        self.assertEqual(self.terminal.draft, '/status ')
         with patch('centaur_cli.terminal.threading.Thread') as thread:
             self.terminal.handle('\r')
             thread.assert_not_called()

@@ -20,7 +20,7 @@ Veja as decisões em [DESIGN.md](DESIGN.md) e os comportamentos em [UX-CONTRACT.
 Arraste o mouse sobre o texto do chat e copie pelo atalho do seu terminal:
 **Ctrl+Shift+C no Linux** ou **Cmd+C no macOS**. O Centaur deixa o mouse livre por
 padrão. A roda do mouse e PgUp/PgDn percorrem o histórico; Shift+←/Tab dão acesso aos subagentes.
-A roda funciona com o mouse livre porque o emulador a envia como setas na tela do Centaur; se o
+A roda funciona com o mouse livre porque o emulador a envia como setas na tela do Centaur, inclusive a rolagem suave de touchpad e de roda de alta resolução no Wayland, que chega uma seta por vez; se o
 seu terminal não fizer isso, use PgUp/PgDn ou ative os cliques com F6.
 
 **F6** ativa ou desativa os controles por clique (e a roda sobre os painéis laterais). Com eles ativos, use
@@ -43,15 +43,15 @@ centaur /caminho/do/projeto
 ```
 
 O script baixa o wheel da release mais recente, confere o `SHA256SUMS` e instala em um ambiente
-isolado, sem sudo. `CENTAUR_VERSION=0.12.0` fixa a versão, `CENTAUR_EXTRAS=attachments,computer`
+isolado, sem sudo. `CENTAUR_VERSION=0.13.0` fixa a versão, `CENTAUR_EXTRAS=attachments,computer`
 inclui os extras e `CENTAUR_INSTALLER=pipx` escolhe o instalador. Executar de novo atualiza.
 
-A versão desta entrega é `0.12.0`. O workflow publica wheel, código-fonte e checksums na
-[release `cli-v0.12.0`](https://github.com/Dalistor/Centaur-Driven/releases/tag/cli-v0.12.0).
+A versão desta entrega é `0.13.0`. O workflow publica wheel, código-fonte e checksums na
+[release `cli-v0.13.0`](https://github.com/Dalistor/Centaur-Driven/releases/tag/cli-v0.13.0).
 Para instalar o wheel manualmente com pipx:
 
 ```bash
-pipx install https://github.com/Dalistor/Centaur-Driven/releases/download/cli-v0.12.0/centaur_cli-0.12.0-py3-none-any.whl
+pipx install https://github.com/Dalistor/Centaur-Driven/releases/download/cli-v0.13.0/centaur_cli-0.13.0-py3-none-any.whl
 centaur --version
 centaur /caminho/do/projeto
 ```
@@ -276,9 +276,10 @@ o cursor no rascunho multilinha; PgUp/PgDn e o mouse continuam rolando a convers
 | Controle | Ação |
 | --- | --- |
 | `/help` | Listar comandos locais, atalhos e skills no fim da conversa, sem chamar o modelo; funciona durante a execução e `/help` de novo fecha. |
-| `/` | Autocomplete dos comandos locais com descrição, no início da mensagem. Todo comando local atende por `/nome`; as formas `$nome` continuam aceitas. Um `/comando` digitado errado não é enviado ao modelo: o rodapé sugere o mais próximo. |
+| `/` | **Comando do Centaur**: roda no terminal, sem chamar a IA. Autocomplete com descrição, no início da mensagem. Todo comando local atende por `/nome`; as formas `$nome` antigas continuam aceitas, mas o autocomplete as completa como `/nome`. Um `/comando` digitado errado não é enviado ao modelo: o rodapé sugere o mais próximo. |
+| `/goal <condição>` | Meta do chat: a IA segue trabalhando, turno após turno, até um avaliador independente (chamada sem ferramentas ao mesmo backend) confirmar a condição pela evidência na conversa, julgá-la impossível ou precisar de você. `/goal` mostra o estado, `/goal clear` encerra, `/goal resume` retoma depois do limite de turnos (`CENTAUR_GOAL_TURNS`, padrão 20). Escreva uma condição verificável, como "os testes de `tests/` passam". |
 | Branch por subagente | Em repositório Git, cada subagente que altera arquivos trabalha numa cópia e numa branch próprias (`centaur/<id>-<título>`), criadas do estado atual, inclusive o que não tem commit. O coordenador revisa o diff e integra com `merge_agent_work` (merge de três vias na cópia de trabalho, sem commit); conflito não altera nada. Branches não integradas ficam no repositório para inspeção. Fora do Git, ou abrindo uma subpasta do repositório, o subagente altera a pasta diretamente, como antes. |
-| `/contracts` | Tela para ler e aprovar contratos e specs, e ler implementações. A spec aparece na versão em linguagem simples (`resumo.md`); `T` alterna com o plano técnico. `A` aprova o contrato ou a spec selecionada, e é o único jeito de aprovar: as ferramentas de arquivo do agente recusam gravar a aprovação e alterar versão aprovada de contrato. `E` leva ao campo de mensagem um pedido de edição daquele documento; `N` começa um contrato novo a partir do escopo que você escrever. Tab alterna com chats e agentes. |
+| `/contracts` | Tela para ler e aprovar contratos, roadmaps e specs, e ler implementações. A spec aparece na versão em linguagem simples (`resumo.md`); `T` alterna com o plano técnico. `A` aprova o contrato, o roadmap ou a spec selecionada, e é o único jeito de aprovar: as ferramentas de arquivo do agente recusam gravar a aprovação e alterar versão aprovada de contrato. Decisão em aberto bloqueia a aprovação, e `E` pede à IA que a resolva com você em perguntas de resposta livre. `E` também leva ao campo de mensagem um pedido de edição daquele documento; `N` começa um contrato novo a partir do escopo que você escrever. Tab alterna com chats e agentes. |
 | X no menu de agentes | Interromper só o subagente selecionado (e os que ele delegou); o coordenador e os demais continuam e recebem o aviso. Ctrl+C continua parando a árvore inteira. |
 | `Shift+←` ou `/chats` | Abrir os chats salvos da pasta, inclusive durante uma resposta. `←` e `→` editam a mensagem. |
 | `↑` / `↓` e Enter no menu | Selecionar e abrir um chat; outras sessões deste processo continuam trabalhando. |
@@ -287,7 +288,7 @@ o cursor no rascunho multilinha; PgUp/PgDn e o mouse continuam rolando a convers
 | Ctrl+V / colar ou arrastar caminhos | Inserir imagem ou arquivos como elementos da mensagem. Backspace/Delete remove o elemento inteiro. |
 | Delete | Excluir o chat selecionado na lista e seu histórico salvo. Chats em execução aguardam o fim do turno. |
 | Esc ou `→` | Voltar da lista para a conversa. |
-| `$` | Autocomplete das skills Centaur (e, por compatibilidade, dos comandos locais que já completavam com `$`); digite para filtrar. |
+| `$` | **Skill do Centaur**: vai para a IA junto com a mensagem. Autocomplete das skills com a descrição de cada uma; digite para filtrar. Um nome de comando antigo (`$config`, `$status`…) aparece marcado como "comando local" e completa como `/nome`. |
 | `@` | Autocomplete de skills adicionais em `.centaur/skills/`. |
 | ↑ / ↓, Tab ou Enter na lista de skills | Escolher e inserir a skill; Esc fecha a lista. Enter após inserir envia a mensagem. |
 | `$config` | Selecionar backend, modelo, effort, permissões e velocidade. ↑/↓ escolhem, Enter confirma, Esc volta/cancela. Modelo, effort e velocidade preservam o chat no mesmo backend; trocar backend cria outro. |
@@ -295,7 +296,7 @@ o cursor no rascunho multilinha; PgUp/PgDn e o mouse continuam rolando a convers
 | Ctrl+S | Capturar uma vez o monitor principal após três segundos; Enter envia com a mensagem. |
 | `$attachments` / `$detach <número\|all>` | Listar os anexos pendentes / remover um ou todos. |
 | `$compact` ou `/compact` | Iniciar a compactação com um único Enter, mantendo mensagens recentes e histórico completo. O progresso informa fragmento atual/total. |
-| Enter / Shift+Enter, Shift+Espaço, Ctrl+J ou `\` + Enter | Enviar a mensagem / inserir uma nova linha. Shift+Enter vale quando o terminal informa o modificador ou numa sessão X11 local; Ctrl+J e `\` + Enter funcionam em qualquer terminal. No autocomplete, Enter executa comandos locais isolados; para skills, insere a opção. Tab apenas completa. |
+| Enter / Shift+Enter, Alt+Enter, Shift+Espaço, Ctrl+J ou `\` + Enter | Enviar a mensagem / inserir uma nova linha. Shift+Enter vale quando o terminal informa o modificador (protocolo kitty ou modifyOtherKeys) ou numa sessão X11 local; o Centaur pergunta ao terminal ao abrir e o rodapé mostra o atalho que funciona ali. No GNOME Terminal (VTE) em Wayland, Enter e Shift+Enter chegam iguais e não há como distingui-los: use Alt+Enter, Ctrl+J ou `\` + Enter, que funcionam em qualquer terminal. No autocomplete, Enter executa comandos locais isolados; para skills, insere a opção. Tab apenas completa. |
 | R ou F2 na lista de chats | Renomear a conversa selecionada; Enter salva e Esc cancela. |
 | `/rename` ou `/rename Novo título` | Renomear a conversa atual sem chamar o modelo. |
 | `Ctrl+O` | Alternar resumo e detalhes das ferramentas na conversa. |
@@ -820,7 +821,7 @@ funcionam nas tasks delegadas e não dependem do modo de permissões.
 Instale a release com o extra visual, ou atualize a instalação por Git:
 
 ```bash
-pipx install --force 'centaur-cli[attachments] @ git+https://github.com/Dalistor/Centaur-Driven.git@cli-v0.12.0'
+pipx install --force 'centaur-cli[attachments] @ git+https://github.com/Dalistor/Centaur-Driven.git@cli-v0.13.0'
 # Se o Centaur já estiver atualizado e só faltarem as dependências:
 pipx inject centaur-cli Pillow mss jeepney
 ```
@@ -1154,8 +1155,10 @@ Instale `clean-code` completo no mesmo diretório de skills, caso ausente; não 
 | Skill | Finalidade |
 | --- | --- |
 | `skill` | Baixar e instalar skills adicionais completas em `.centaur/skills/`. |
+| `roadmap` | Planejar marcos para o sistema ir se construindo, uma "spec de specs": ordem, critérios de saída, dependências e as specs que cada marco vai gerar, em `.centaur/roadmaps/<id>/README.md`, sob aprovação do dev em `/contracts`. |
+| `goal` | Trabalhar até uma condição verificável ser cumprida, com checagem independente a cada turno; acionada por `/goal <condição>`. |
 | `start-project` | Inicializar instruções, escopos e conceito do projeto. |
-| `spec` | Definir contratos e planejar entregas verificáveis. |
+| `spec` | Definir contratos e planejar entregas verificáveis, com arquitetura e decisões abertas revisadas e aprovadas pelo dev em `/contracts`. |
 | `run` | Executar entregas, consolidar evidências e integrar conforme autorização. |
 | `implement` | Mudanças diretas de estrutura, configuração e UI, com validação proporcional. |
 | `tdd` | Falhas concretas em pontos vitais ainda sem proteção suficiente, ou pedido explícito de TDD. |

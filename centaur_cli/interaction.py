@@ -14,7 +14,10 @@ class RequestTimeout(RuntimeError):
 
 ASK_USER = {'type': 'function', 'function': {
     'name': 'ask_user',
-    'description': 'Perguntar ao usuário quando uma decisão necessária não puder ser inferida. Não use para aprovar ferramentas.',
+    'description': ('Perguntar ao usuário quando uma decisão necessária não puder ser inferida. Não use para aprovar '
+                    'ferramentas. options vazio abre um campo de resposta livre: use-o para a dúvida que bloqueia a '
+                    'aprovação de contrato, spec ou roadmap, uma pergunta por vez. Com a resposta, registre a decisão no '
+                    'documento e retire-a das decisões abertas.'),
     'parameters': {'type': 'object', 'additionalProperties': False,
                    'properties': {'question': {'type': 'string', 'maxLength': 600},
                                   'options': {'type': 'array', 'maxItems': 3,
@@ -31,6 +34,20 @@ def validate_question(arguments):
             or len(set(options)) != len(options)):
         raise ValueError('Use até três opções distintas, com 1 a 160 caracteres.')
     return question.strip(), options
+
+
+# Vai junto da resposta: sem o lembrete, a IA registra a decisão e esquece a pendência em "decisões abertas",
+# e a aprovação continua bloqueada na tela /contracts.
+ANSWER_REMINDER = ('Se esta resposta resolve uma decisão aberta de contrato (decisions), spec ou roadmap ("## Decisões '
+                   'abertas"), registre-a no ponto do documento que ela afeta e retire o item da lista de decisões abertas '
+                   'na mesma edição; deixe ali só o que continua sem resposta.')
+
+
+def answered(result):
+    """Resultado de ask_user para o modelo, com o lembrete de baixar a pendência quando houve resposta."""
+    if isinstance(result, dict) and result.get('status') == 'answered':
+        return {**result, 'reminder': ANSWER_REMINDER}
+    return result
 
 
 class QuestionPicker:

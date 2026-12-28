@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.13.0 — 2026-12-27
+
+- Roadmap também é aprovado na tela `/contracts`: `A` grava autor, data e o hash do plano no campo
+  `**Aprovação:**`; atualizar andamento não invalida o selo, mudar marcos ou arquitetura sim.
+- Spec ganha as seções `## Arquitetura` (parte do que o dev aprova) e `## Decisões abertas`, que bloqueia
+  a aprovação enquanto houver item.
+- Dúvida que bloqueia aprovação vira pergunta com campo de resposta livre (`ask_user` sem opções). A
+  resposta volta com o lembrete de registrar a decisão e retirar o item das decisões abertas, e `E` na
+  tela pede exatamente isso quando há pendência.
+- Nova skill `roadmap`: marcos ordenados com critérios de saída, dependências e specs previstas, em
+  `.centaur/roadmaps/<id>/README.md`, sob aprovação do dev.
+- `/goal <condição>` e skill `goal`: a IA segue trabalhando até um avaliador independente confirmar a
+  condição pela evidência na conversa; `blocked` espera o usuário, `impossible` encerra, limite de
+  turnos em `CENTAUR_GOAL_TURNS` (padrão 20) e `/goal resume`, `/goal clear`.
+- `/` e `$` mais claros: `/` é comando do Centaur (roda aqui, sem IA), `$` é skill (vai para a IA). O
+  autocomplete mostra o significado no título e a descrição de cada skill; `$` sozinho lista só skills,
+  e um comando antigo digitado com `$` completa como `/nome`.
+- Roda do mouse: a rolagem suave (touchpad, roda de alta resolução no Wayland), que chega uma seta por
+  quadro, não busca mais prompts anteriores em vez de rolar a conversa.
+- Nova linha: o Centaur pergunta ao terminal se ele distingue Shift+Enter (protocolo kitty ou
+  modifyOtherKeys) e o rodapé mostra o atalho que funciona; no GNOME Terminal em Wayland, Alt+Enter.
+
 ## 0.12.0 — 2026-12-26
 
 - `clean-code` (instruções e referências) embutida em `_internal/clean-code/` como reserva quando não há instalação própria.

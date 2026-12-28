@@ -233,6 +233,66 @@ class SpecApprovalTests(unittest.TestCase):
         self.approve_both()
         self.assertEqual(json.loads(tools.execute('delegate_task', task))['status'], 'reported')
 
+    def test_open_decision_in_the_plan_blocks_and_architecture_is_part_of_the_agreement(self):
+        readme = self.spec / 'README.md'
+        plan = PLAN + '\n## Arquitetura\nTrava por horário.\n\n## Decisões abertas\n- Qual o fuso?\n'
+        readme.write_text(plan, encoding='utf-8')
+        contracts.approve(self.root, self.document('contract'))
+        with self.assertRaisesRegex(ValueError, 'decisão'):
+            contracts.approve(self.root, self.document())
+        readme.write_text(plan.replace('- Qual o fuso?', '—'), encoding='utf-8')
+        contracts.approve(self.root, self.document())
+        readme.write_text(readme.read_text(encoding='utf-8').replace('Trava por horário', 'Fila'), encoding='utf-8')
+        self.assertEqual(self.document()['state'], 'unsealed')
+
+ROADMAP = """# Agenda completa
+
+**Status:** Proposto
+**Aprovação:** pendente — o dev aprova em /contracts
+
+## Arquitetura
+Serviço de reservas com trava por horário.
+
+## Decisões abertas
+- Qual o fuso das reservas?
+
+## Andamento
+"""
+
+
+class RoadmapApprovalTests(unittest.TestCase):
+    """Roadmap: o dev sela o plano na tela; decisões abertas bloqueiam; andamento não invalida o selo."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
+        self.path = self.root / '.centaur/roadmaps/v1/README.md'
+        self.path.parent.mkdir(parents=True)
+        self.path.write_text(ROADMAP, encoding='utf-8')
+
+    def document(self):
+        return next(item for item in contracts.documents(self.root) if item['kind'] == 'roadmap')
+
+    def test_open_decision_blocks_and_the_seal_covers_only_the_plan(self):
+        self.assertEqual(contracts.pending(self.root), 1)
+        with self.assertRaisesRegex(ValueError, 'decisão'):
+            contracts.approve(self.root, self.document())
+        self.assertIn('ask_user', contracts.edit_request(self.document()))
+        self.path.write_text(ROADMAP.replace('- Qual o fuso das reservas?', '—'), encoding='utf-8')
+        contracts.approve(self.root, self.document())
+        self.assertEqual(self.document()['state'], 'approved')
+        self.path.write_text(self.path.read_text() + 'M1 em andamento\n')
+        self.assertEqual(self.document()['state'], 'approved')
+        self.path.write_text(self.path.read_text().replace('trava por horário', 'fila'))
+        self.assertEqual(self.document()['state'], 'unsealed')
+
+    def test_the_model_cannot_seal_a_roadmap(self):
+        tools = ProjectTools(self.root, lambda _: True, approval_mode='never')
+        sealed = ROADMAP.replace('pendente — o dev aprova em /contracts', 'IA em hoje · ' + contracts.SEAL + '0' * 64)
+        result = tools.execute('write_file', {'path': '.centaur/roadmaps/v1/README.md', 'content': sealed})
+        self.assertIn('só pelo dev', result)
+
 
 if __name__ == '__main__':
     unittest.main()

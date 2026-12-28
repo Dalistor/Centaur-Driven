@@ -15,6 +15,7 @@ SEAL = 'centaur-tui:sha256:'
 WAITING = ('draft', 'unsealed')
 CLOSED = ('Concluída', 'Cancelada')
 STARTED = ('Em andamento', 'Em revisão', 'Concluída')
+NO_DECISION = ('—', '-', 'nenhuma', 'nenhuma.', 'sem decisões abertas', 'sem decisões abertas.')
 # O que o dev aprova. Tasks, checklist, status e diferenças do plano mudam durante a execução sem pedir nova aprovação.
 AGREED_FIELDS = ('Contrato', 'Regras')
 AGREED_SECTIONS = ('Objetivo e demonstração', 'Impacto previsto', 'Autonomia e decisões', 'Validação e integração')
@@ -25,9 +26,17 @@ def section(plan, title):
     return match.group(1).strip() if match else ''
 
 
+def open_decisions(text):
+    """Itens da seção "## Decisões abertas" de uma spec ou roadmap; travessão ou "Nenhuma" não contam."""
+    items = re.findall(r'^\s*(?:[-*]|\d+[.)])\s+(?:\[ \]\s*)?(.+?)\s*$', section(str(text or ''), 'Decisões abertas'), re.M)
+    return [item for item in items if item.casefold() not in NO_DECISION and not item.startswith('[x]')]
+
+
 def fingerprint(identifier, plan, summary):
     agreed = [identifier, summary.strip(), *(field(plan, name) for name in AGREED_FIELDS),
               *(section(plan, title) for title in AGREED_SECTIONS)]
+    # Só entra quando existe: aprovações de planos sem a seção continuam valendo.
+    agreed += filter(None, [section(plan, 'Arquitetura')])
     return hashlib.sha256(json.dumps(agreed, ensure_ascii=False).encode('utf-8')).hexdigest()
 
 

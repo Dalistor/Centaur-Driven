@@ -6,7 +6,9 @@ import sys
 import time
 import unicodedata
 
-from .completion import COMMANDS
+from .completion import COMMANDS, PREFIXES
+from . import skill_catalog
+from .keyboard import newline_hint
 from .credits import CreditBalance, credit_label
 from .native_usage import native_label
 from .graphics import WelcomeAnimation, flat_symbol, mesh
@@ -428,7 +430,7 @@ class TerminalView:
         review = terminal.review
         items = review['documents']
         waiting = sum(item['state'] in contracts.WAITING for item in items)
-        self.put(screen, top, 2, 'CONTRATOS, SPECS E IMPLEMENTAÇÕES', 'green')
+        self.put(screen, top, 2, 'CONTRATOS, ROADMAPS, SPECS E IMPLEMENTAÇÕES', 'green')
         self.put(screen, top + 1, 2, f'{waiting} aguardando sua aprovação · {len(items)} documentos · a aprovação só é registrada aqui',
                  'warning' if waiting else 'muted', width - 5)
         if not items:
@@ -739,8 +741,8 @@ class TerminalView:
             choices = terminal.completion.options[start:start + visible]
             popup_top = composer_separator - len(choices) - 1
             prefix = terminal.completion.context[1]
-            heading = ('Comandos locais (/)' if prefix == '/' else 'Skills Centaur ($)' if prefix == '$'
-                       else 'Skills do projeto (@) · .centaur/skills')
+            title, meaning = PREFIXES[prefix]
+            heading = f'{title} · {meaning}'
             popup_width = transcript_left + transcript_width - 1 if sidebar else width - 5
             self.put(screen, popup_top, 2, ' ' * popup_width)
             self.put(screen, popup_top, 3, f'{heading} · {len(terminal.completion.options)}', 'green', popup_width - 1)
@@ -749,14 +751,19 @@ class TerminalView:
                 style = 'selected' if selected else 'text'
                 row = popup_top + index + 1
                 self.put(screen, row, 2, ' ' * popup_width, style)
-                detail = f'  {COMMANDS[name][1]}' if prefix == '/' else ''
-                self.put(screen, row, 3, f'{">" if selected else " "} {(prefix + name).ljust(13) if detail else prefix + name}{detail}', style, popup_width - 1)
+                completion = terminal.completion
+                shown = completion.shown_prefix(name) + name
+                if completion.is_local(name):
+                    detail = ('comando local · ' if prefix == '$' else '') + COMMANDS[name][1]
+                else:
+                    detail = skill_catalog.summary(name, skill_catalog.additional_root(terminal.root) if prefix == '@' else None)
+                self.put(screen, row, 3, f'{">" if selected else " "} {shown.ljust(15)}  {detail}', style, popup_width - 1)
         # The composer follows the same reading column as the conversation.
         self.put(screen, composer_separator, composer_left, '─' * composer_width, 'line')
         notice = terminal.notice
         if terminal.browser and terminal.browser_mode == 'contracts':
-            if not notice.startswith(('Não', 'Aprovar', 'Contrato', 'Spec', 'Aprovação', 'Erro')):
-                notice = 'A aprova o contrato ou a spec · E pede uma edição à IA · N começa um contrato pelo escopo.'
+            if not notice.startswith(('Não', 'Aprovar', 'Contrato', 'Spec', 'Roadmap', 'Aprovação', 'Erro')):
+                notice = 'A aprova o contrato, roadmap ou spec · E pede uma edição à IA · N começa um contrato pelo escopo.'
         elif terminal.browser and not terminal.rename_target and not notice.startswith(('Aguarde', 'Não', 'Este', 'Esta', 'Abra', 'Erro', 'Chat', 'Chave', 'Interrompendo')):
             notice = ('Enter abre coordenador/input · Esc lista · PgUp/PgDn lê.' if terminal.agent_preview else 'N cria chat · Tab alterna chats/agentes/contratos · Esc volta ao chat/input · limpeza após 64h.')
         elif terminal.question:
@@ -848,7 +855,7 @@ class TerminalView:
                   'y permitir · n recusar · PgUp/PgDn revisar') if terminal.approval else
                  '↑↓ selecionar · Enter retomar · R renomear · Del excluir · Esc voltar' if terminal.browser else
                  'Enter orientar · Ctrl+J linha · PgUp/PgDn rolar · Ctrl+C parar' if terminal.busy else
-                 'Ctrl+V cola · Ctrl+S captura · Enter envia · Shift+Enter linha · Shift+← chats')
+                 'Ctrl+V cola · Ctrl+S captura · Enter envia · ' + newline_hint() + ' linha · / comandos · $ skills')
         if terminal.active_agents and not terminal.agent_panel_area and not modal:
             hints = f'{len(terminal.active_agents)} subagentes · Shift+←/Tab · ' + hints
         if terminal.computer and terminal.computer.resume_requested and not modal:

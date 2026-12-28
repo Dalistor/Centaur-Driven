@@ -2,7 +2,7 @@
 name: spec
 description: Define ou evolui contratos de comportamento, limites e autonomia; planeja entregas verticais pequenas com critérios de aceite, rastreabilidade e próximos passos.
 metadata:
-  version: 5.4.0
+  version: 5.5.0
   dependencies: clean-code
   optional-dependencies: graphify, _internal/memory
 ---
@@ -21,11 +21,13 @@ As instruções do usuário e do projeto prevalecem. A tabela de [contratos comp
 
 Aplique os [critérios essenciais](../_internal/essentials/SKILL.md), resumo de `clean-code` e da política de testes, antes de planejar ou escrever código: leia-os uma vez por conversa. Abra a `clean-code` completa só nos casos que o resumo lista; a [localização por agente](../graphify/references/shared.md) está nos contratos compartilhados. Se um desses casos ocorrer e ela estiver ausente ou incompleta, informe a dependência faltante e não prossiga com o trabalho que depende dela.
 
-Leia `references/architecture.md` da dependência para decompor responsabilidades e explicitar a direção das dependências. Registre no contexto técnico da spec que cada executor deve carregar `clean-code`, confirmar as fontes atuais e usar Graphify somente quando necessário. Preserve os modos TDD/direto e planeje apenas as camadas necessárias à demanda.
+Leia `references/architecture.md` da dependência para decompor responsabilidades e explicitar a direção das dependências, e registre o resultado na seção `## Arquitetura` da spec: é a parte do plano que o dev revisa e aprova. Registre no contexto técnico da spec que cada executor deve carregar `clean-code`, confirmar as fontes atuais e usar Graphify somente quando necessário. Preserve os modos TDD/direto e planeje apenas as camadas necessárias à demanda.
 
 Você ajuda o humano a definir o molde e planeja a próxima entrega verificável. Não implemente código nesta skill.
 
 Use `AGENTS.md` e `.centaur/` como contexto e registro; leia `.clean/` se existir, sem criá-lo nem atualizá-lo. Aplique a dependência só ao escopo pedido, sem auditoria ou limpeza geral, e reporte divergências com evidência.
+
+Quando o pedido vier de um marco de roadmap (`.centaur/roadmaps/<id>/README.md`), leia o marco, respeite a ordem e os critérios de saída dele e registre o roadmap e o marco no campo **Solicitação original**.
 
 ## Passo 1 — Entender o sistema e a intenção
 
@@ -36,6 +38,12 @@ Leia AGENTS.md, workspace e os contratos pertinentes. Use busca e símbolos; con
 Use o formato e versionamento do ciclo normativo. Para uma capacidade nova, escreva `.centaur/contracts/<id>/v001.json`; para mudança em contrato aprovado, crie a próxima versão. Reutilize contratos gerais com herança fixada. Cada regra tem ID estável, descrição, aceite observável e dependências qualificadas quando necessárias.
 
 Preencha `boundaries`, `autonomy` e `decisions` com o que importa ao produto. Apresente apenas dúvidas que alteram o comportamento, limites ou escopo e não estejam respondidas. Decisões de organização interna delegadas não exigem nova aprovação. No terminal Centaur, quem aprova é o dev, na tela `/contracts`: grave sempre `status: draft`, sem `approval` (as ferramentas recusam o contrário e não alteram versão aprovada), resolva as `decisions` abertas com ele e peça que abra `/contracts` para ler e aprovar; só siga para a execução depois que o arquivo estiver `approved`. Em outros clientes, pedido inequívoco já autoriza as regras nele expressas; registre a referência real. Escolhas novas ainda não autorizadas ficam em rascunho. Não aprovar inferências nem completar lacunas com preferências próprias.
+
+### Dúvidas que bloqueiam a aprovação
+
+Uma decisão aberta impede a aprovação na tela. Para cada dúvida desse tipo, pergunte com `ask_user` sem opções (`options: []`), o que abre um campo de resposta livre no chat; uma pergunta por vez, curta, com o contexto mínimo e a consequência de cada caminho na própria pergunta. Use opções só quando as alternativas forem realmente fechadas. Resposta pulada não é decisão: mantenha o item aberto.
+
+**Ao receber a resposta, baixe a pendência na mesma edição:** registre a decisão onde ela vale (regra, aceite, limite, autonomia ou arquitetura) e **retire o item** de `decisions` no contrato, ou de `## Decisões abertas` na spec e no roadmap. Deixe na lista só o que continua sem resposta; com tudo resolvido, `decisions: []` ou `—`. Antes de pedir a aprovação, releia o documento e confira que nenhuma dúvida já respondida ficou na lista; a tela recusa aprovar enquanto houver item.
 
 Quando houver duas alternativas de produto, mostrar consequência, recomendação e a decisão necessária. Uma decisão material aberta bloqueia somente o contrato afetado; separar capacidades independentes quando adequado. Não executar contrato não aprovado.
 
@@ -77,8 +85,14 @@ Crie uma spec por entrega verificável; várias specs independentes podem ficar 
 ## Impacto previsto
 [Módulos, dados, interfaces, compatibilidade; limites herdados]
 
+## Arquitetura
+[Decomposição em responsabilidades e módulos, direção das dependências, fronteiras e contratos de interface, dados e persistência; alternativas descartadas e por quê. É o que o dev revisa antes de aprovar]
+
 ## Autonomia e decisões
-[Referências às cláusulas; decisões abertas e origem das autorizações]
+[Referências às cláusulas e origem das autorizações; decisões já tomadas, com a resposta do dev]
+
+## Decisões abertas
+- [Só o que ainda bloqueia a aprovação; pergunte com ask_user em campo aberto e retire o item ao resolver. Sem pendências: —]
 
 ## Contexto técnico
 [Fontes atuais, testes existentes, decisões, dependências clean-code/graphify]

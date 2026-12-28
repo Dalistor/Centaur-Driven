@@ -45,12 +45,13 @@ from .permissions import validate_mode, MODE_LABELS
 from . import grants
 from . import login
 from .interaction import QuestionPicker, TurnCancelled
+from . import goal
 from .computer import ComputerSession, DISPLAYS
 from .computer_access import ComputerControl
 from .composer import layout_input, attachment_span, atomic_cursor, replace_input, without_attachment_markers
 from .clipboard import clipboard_content, pasted_paths
 from .diagnostics import collect as collect_diagnostics, render as render_diagnostics
-from .keyboard import SHIFT, KEY_NEWLINE, KEY_IGNORE, KEY_FOCUS_IN, KEY_FOCUS_OUT, KEY_OUTPUT_ACK, OUTPUT_PROBE, PastedText, KeyboardReader, keyboard_protocol
+from .keyboard import SHIFT, SUPPORT_QUERY, KEY_NEWLINE, KEY_IGNORE, KEY_FOCUS_IN, KEY_FOCUS_OUT, KEY_OUTPUT_ACK, OUTPUT_PROBE, PastedText, KeyboardReader, keyboard_protocol
 
 
 def display_lines(text, width):
@@ -92,7 +93,11 @@ class SessionEvents:
 
 
 WHEEL_GAP = .008   # Setas iguais mais próximas que isto vêm da roda, não do teclado.
-WHEEL_HOLD = .15   # Depois de uma rajada, as setas seguintes continuam rolando.
+# Rolagem suave (touchpad, roda de alta resolução no Wayland) chega como uma seta por quadro, ~8–20 ms
+# entre elas; a repetição do teclado só começa depois de ~500 ms. Com o campo numa linha, onde ↑ buscaria
+# um prompt anterior, espera-se este tanto por uma segunda seta antes de decidir.
+WHEEL_SMOOTH_GAP = .03
+WHEEL_HOLD = .3    # Depois de uma rajada, as setas seguintes continuam rolando.
 
 class Terminal:
     SESSION_DEFAULTS = {'busy': False, 'approval': None, 'question': None, 'diagnostic_report': None,
@@ -529,6 +534,11 @@ class Terminal:
             return self.computer_command(command)
         if command.split(maxsplit=1)[0:1] in (['$allow'], ['/allow'], ['$revoke'], ['/revoke']):
             return self.grant_command(command)
+        if command.split(maxsplit=1)[0:1] == ['/goal'] and '\n' not in command:
+            if self.goal_command(command):
+                return
+        elif goal.resume(self.chat):
+            self.notice = 'Meta retomada com a sua resposta.'
         if self.preparing_attachment or not (self.draft.strip() or self.pending_attachments):
             return
         if self.busy:
@@ -704,6 +714,37 @@ class Terminal:
         self.draft = ''
         self.diagnostic_report = None
         self.start_work()
+
+    def goal_command(self, command):
+        """/goal [condição|clear|resume]: True quando o comando termina aqui; False envia a meta ao agente."""
+        argument = command[len('/goal'):].strip()
+        if not argument:
+            self.draft = ''
+            self.notice = goal.describe(self.chat)
+            return True
+        if argument in ('clear', 'stop'):
+            self.draft = ''
+            self.notice = 'Meta encerrada.' if goal.clear(self.chat) else 'Nenhuma meta neste chat.'
+            self.store.save(self.chat)
+            return True
+        if self.busy:
+            self.notice = 'Aguarde a etapa atual para definir ou retomar a meta; /goal clear encerra a atual.'
+            return True
+        if argument == 'resume':
+            if not goal.resume(self.chat, explicit=True):
+                self.draft = ''
+                self.notice = goal.describe(self.chat) if goal.active(self.chat) else 'Nenhuma meta pausada para retomar.'
+                return True
+            self.draft = '$goal Retome a meta: ' + self.chat['goal']['condition']
+        else:
+            try:
+                condition = goal.start(self.chat, argument)
+            except ValueError as error:
+                self.notice = str(error)
+                return True
+            self.draft = '$goal ' + condition
+        self.notice = f'Meta ativa · até {self.chat["goal"]["limit"]} turnos · /goal clear encerra.'
+        return False
 
     def inbox(self):
         chat_id = self.chat['id']
@@ -1549,8 +1590,9 @@ class Terminal:
         for message in messages:
             content = message.get('content') or ''
             if message.get('agent_source'):
-                append_text('↳ Checagem de fim de turno' if message['agent_source'] == 'hook' else '↳ Agente ' + str(message['agent_source'])[:8],
-                            'warning' if message['agent_source'] == 'hook' else 'action')
+                source = message['agent_source']
+                append_text('↳ Checagem de fim de turno' if source == 'hook' else '↳ Meta (/goal)' if source == 'goal'
+                            else '↳ Agente ' + str(source)[:8], 'warning' if source in ('hook', 'goal') else 'action')
                 report = report_payload(content) if message.get('agent_kind') == 'report' else None
                 if report is not None:
                     append_report(report)
@@ -1772,7 +1814,9 @@ class Terminal:
         if (key not in (curses.KEY_UP, curses.KEY_DOWN) or self.mouse_enabled or self.browser or self.settings
                 or self.rename_target or self.question or self.completion.visible):
             return False, None
-        count, extra, burst, wait = 1, None, time.monotonic() < self.wheel_until, WHEEL_GAP
+        single_line = '\n' not in self.draft and len(layout_input(self.draft, self.input_width).lines) <= 1
+        count, extra, burst = 1, None, time.monotonic() < self.wheel_until
+        wait = .002 if burst else WHEEL_SMOOTH_GAP if single_line else WHEEL_GAP
         while count < 64:
             extra = read(wait)
             if extra != key:
@@ -1942,6 +1986,12 @@ class Terminal:
                     self.cursor = len(self.draft)
                 if self.draft.startswith(('$run', '/run')):
                     self.notice += ' Esc volta ao chat; Enter lá inicia a execução.'
+                return
+            if chosen['kind'] == 'roadmap':
+                self.notice = f'Roadmap {chosen["label"]} aprovado por {approved["by"]}.'
+                if not self.draft:
+                    self.draft = f'Aprovei o roadmap {chosen["label"]} na tela /contracts; pode seguir com ele.'
+                    self.cursor = len(self.draft)
                 return
             self.notice = f'Contrato {approved["id"]} v{approved["version"]} aprovado por {approved["approval"]["by"]}.'
             if not self.draft:
@@ -2208,7 +2258,8 @@ class Terminal:
         self.configure_mouse(self.mouse_enabled)
         if sys.stdout.isatty():
             # Rolagem alternativa: a roda chega como setas mesmo sem rastrear o mouse (xterm não liga sozinho).
-            sys.stdout.write('\x1b[?1007h')
+            # Junto, a consulta de suporte a Enter modificado decide a dica de nova linha do rodapé.
+            sys.stdout.write('\x1b[?1007h' + SUPPORT_QUERY)
             sys.stdout.flush()
         screen.timeout(100)
         keyboard = KeyboardReader()
