@@ -171,12 +171,8 @@ def read_contract(path):
 def reading(document):
     """Identifica o conteúdo que o dev tem na tela, para não aprovar outro que o substituiu."""
     data = document['data']
-    if document['kind'] != 'contract':
-        decisions = specs.open_decisions(data['plan'])
-        if decisions:
-            return f'há {len(decisions)} decisão(ões) aberta(s); peça à IA para resolvê-las com E'
-        if document['kind'] == 'roadmap':
-            return ''
+    if document['kind'] == 'roadmap':
+        return plan_fingerprint(data['plan'])
     if document['kind'] == 'spec':
         return specs.fingerprint(document['label'], data['plan'], data['summary'])
     return fingerprint(data) if data else ''

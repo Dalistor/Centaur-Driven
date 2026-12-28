@@ -287,6 +287,15 @@ class RoadmapApprovalTests(unittest.TestCase):
         self.path.write_text(self.path.read_text().replace('trava por horário', 'fila'))
         self.assertEqual(self.document()['state'], 'unsealed')
 
+    def test_the_screen_approves_a_roadmap_after_y(self):
+        self.path.write_text(ROADMAP.replace('- Qual o fuso das reservas?', '—'), encoding='utf-8')
+        terminal = Terminal(self.root, 'model', ChatStore(self.root), None)
+        terminal.open_chats('contracts')
+        terminal.handle('a')
+        terminal.handle('y')
+        self.assertIn('aprovado por', terminal.notice)
+        self.assertEqual(self.document()['state'], 'approved')
+
     def test_the_model_cannot_seal_a_roadmap(self):
         tools = ProjectTools(self.root, lambda _: True, approval_mode='never')
         sealed = ROADMAP.replace('pendente — o dev aprova em /contracts', 'IA em hoje · ' + contracts.SEAL + '0' * 64)

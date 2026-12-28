@@ -45,15 +45,15 @@ centaur /caminho/do/projeto
 ```
 
 O script baixa o wheel da release mais recente, confere o `SHA256SUMS` e instala em um ambiente
-isolado, sem sudo. `CENTAUR_VERSION=1.14.1` fixa a versão, `CENTAUR_EXTRAS=attachments,computer`
+isolado, sem sudo. `CENTAUR_VERSION=1.14.2` fixa a versão, `CENTAUR_EXTRAS=attachments,computer`
 inclui os extras e `CENTAUR_INSTALLER=pipx` escolhe o instalador. Executar de novo atualiza.
 
-A versão desta entrega é `1.14.1`. O workflow publica wheel, código-fonte e checksums na
-[release `cli-v1.14.1`](https://github.com/Dalistor/Centaur-Driven/releases/tag/cli-v1.14.1).
+A versão desta entrega é `1.14.2`. O workflow publica wheel, código-fonte e checksums na
+[release `cli-v1.14.2`](https://github.com/Dalistor/Centaur-Driven/releases/tag/cli-v1.14.2).
 Para instalar o wheel manualmente com pipx:
 
 ```bash
-pipx install https://github.com/Dalistor/Centaur-Driven/releases/download/cli-v1.14.1/centaur_cli-1.14.1-py3-none-any.whl
+pipx install https://github.com/Dalistor/Centaur-Driven/releases/download/cli-v1.14.2/centaur_cli-1.14.2-py3-none-any.whl
 centaur --version
 centaur /caminho/do/projeto
 ```
@@ -824,7 +824,7 @@ funcionam nas tasks delegadas e não dependem do modo de permissões.
 Instale a release com o extra visual, ou atualize a instalação por Git:
 
 ```bash
-pipx install --force 'centaur-cli[attachments] @ git+https://github.com/Dalistor/Centaur-Driven.git@cli-v1.14.1'
+pipx install --force 'centaur-cli[attachments] @ git+https://github.com/Dalistor/Centaur-Driven.git@cli-v1.14.2'
 # Se o Centaur já estiver atualizado e só faltarem as dependências:
 pipx inject centaur-cli Pillow mss jeepney
 ```

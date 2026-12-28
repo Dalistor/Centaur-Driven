@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.14.2 — 2026-12-28
+
+- Corrige a aprovação de roadmap na tela `/contracts`: depois de `A`, o `y` era ignorado e nada era gravado.
+
 ## 1.14.1 — 2026-12-28
 
 - `$upgrade` passa a ser `/upgrade`, como os demais comandos: `/` é sempre comando do Centaur e `$`, skill.

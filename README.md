@@ -149,7 +149,7 @@ curl -fsSL https://raw.githubusercontent.com/Dalistor/Centaur-Driven/main/instal
 | `CENTAUR_EXTRAS=attachments,computer` | O mesmo, mais o controle do computador pela IA |
 | `CENTAUR_COMPANIONS=none` | Não instalar Graphify e ai-memory |
 | `CENTAUR_INSTALLER=pipx` | Usar pipx mesmo com o uv instalado |
-| `CENTAUR_VERSION=1.14.1` | Instalar uma versão específica |
+| `CENTAUR_VERSION=1.14.2` | Instalar uma versão específica |
 
 ## Conectar a IA
 
