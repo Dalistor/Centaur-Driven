@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 import shutil
 import tempfile
@@ -22,6 +23,31 @@ class ToolTests(unittest.TestCase):
     def tools(self, mode='never', allow=True, **options):
         return ProjectTools(self.root, lambda action: self.approvals.append(action) or allow,
                             approval_mode=mode, **options)
+
+    def test_copy_puts_the_exact_text_in_the_clipboard_without_waiting_for_the_server_process(self):
+        # Como o xclip: guarda a entrada e deixa um filho vivo com as saídas herdadas.
+        fake = self.put('bin/xclip', '#!/bin/sh\n/bin/cat > "$COPIED"\n/bin/sleep 3 &\n')
+        fake.chmod(0o755)
+        copied, text = self.root / 'copied', 'linha com ação\n\tif x:\n'
+        with patch.dict('os.environ', {'PATH': str(fake.parent), 'DISPLAY': ':9', 'COPIED': str(copied)}):
+            for name in ('WAYLAND_DISPLAY', 'WSL_DISTRO_NAME'):
+                os.environ.pop(name, None)
+            with patch('centaur_cli.clipboard.sys.platform', 'linux'):
+                started = time.monotonic()
+                result = self.tools('auto').execute('copy_to_clipboard', {'text': text})
+                self.assertLess(time.monotonic() - started, 2)
+                self.assertEqual(copied.read_bytes(), text.encode())
+                self.assertIn(f'{len(text)} caracteres, 2 linha(s)', result)
+                self.assertEqual(self.approvals, [])
+                # Em ask o usuário vê o que será copiado e pode recusar.
+                self.assertIn('recusada', self.tools('ask', allow=False).execute('copy_to_clipboard', {'text': 'outro'}))
+                self.assertIn('outro', self.approvals[0])
+                executor = self.tools()
+                executor.executor = True
+                self.assertIn('Erro', executor.execute('copy_to_clipboard', {'text': 'outro'}))
+                self.assertEqual(copied.read_bytes(), text.encode())
+                fake.unlink()
+                self.assertIn('Clipboard indisponível', self.tools().execute('copy_to_clipboard', {'text': 'x'}))
 
     def put(self, relative, content):
         target = self.root / relative

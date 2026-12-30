@@ -17,6 +17,7 @@ from tempfile import TemporaryFile
 from uuid import uuid4
 
 from .attachments import MAX_FILE, image_bytes
+from .clipboard import copy_text
 from .credentials import credentials_path
 from . import skill_catalog
 from .permissions import validate_mode, ordinary_path, query_command, query_environment, TRUSTED_PATH
@@ -69,6 +70,9 @@ TOOLS = [
                                              'status': {'type': 'string', 'enum': list(PLAN_MARKS)}}}}}),
     tool('report_progress', 'Mostrar ao usuário um resumo público e curto do trabalho atual, sem executar ações.',
          {'message': 'Progresso, descoberta ou próximo passo; até 280 caracteres, sem raciocínio interno ou segredos'}),
+    tool('copy_to_clipboard', 'Colocar um texto no clipboard do usuário, pronto para colar. Use quando ele pedir para copiar algo; '
+         'substitui o que estava lá. Não use por conta própria nem para segredos.',
+         {'text': 'Conteúdo exato a colar: sem cercas de código, numeração de linhas ou comentários que o usuário não pediu'}),
     tool('read_skill', 'Ler uma skill ou referência incluída no CLI, até 200 linhas por chamada.',
          {'path': 'Caminho relativo ao catálogo, por exemplo spec/SKILL.md, graphify/references/lifecycle.md ou @minha-skill/SKILL.md (.centaur/skills)',
           'start_line': 'Número da primeira linha (1 para começar); use chamadas adicionais para continuar'}),
@@ -374,6 +378,8 @@ class ProjectTools:
             if not isinstance(message, str) or not message.strip() or len(message) > 280:
                 raise ValueError('Resumo de progresso deve ter 1 a 280 caracteres.')
             return message.strip()
+        if name == 'copy_to_clipboard':
+            return self.copy_to_clipboard(arguments['text'])
         if name == 'update_plan':
             steps = arguments['steps']
             if (not isinstance(steps, list) or not 1 <= len(steps) <= 20 or any(
@@ -413,6 +419,21 @@ class ProjectTools:
                 before = None  # Conteúdo não textual: a aprovação mostra o arquivo novo.
             return self.change_file(path, arguments['path'], before, content, 'Arquivo gravado.', whole=True)
         return self.edit_file(path, arguments)
+
+    def copy_to_clipboard(self, text):
+        if self.executor:
+            raise ValueError('Só o agente principal copia para o clipboard; devolva o conteúdo no relatório.')
+        if not isinstance(text, str) or not text:
+            raise ValueError('Informe o texto a copiar.')
+        text = self.redact(text)
+        lines = len(text.splitlines())
+        if self.approval_mode == 'ask':
+            preview = text[:1000] + ('…' if len(text) > 1000 else '')
+            if not self.approve(f'Copiar para o clipboard ({len(text)} caracteres):\n{preview}'):
+                return 'Cópia recusada pelo usuário.'
+        self.check_cancelled()
+        copy_text(text)
+        return f'Copiado para o clipboard: {len(text)} caracteres, {lines} linha(s).'
 
     @staticmethod
     def integer(value, default, low, high, label):

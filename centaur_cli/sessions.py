@@ -66,7 +66,7 @@ def activity_label(root, chat_id, now=None):
               'tool:glob': 'Procurando arquivos', 'tool:grep': 'Buscando no código', 'tool:command_output': 'Consultando comando', 'tool:read_file': 'Lendo arquivo', 'tool:view_image': 'Vendo imagem',
               'tool:read_skill': 'Consultando skill', 'tool:write_file': 'Gravando arquivo',
               'tool:list_files': 'Consultando arquivos', 'tool:report_progress': 'Atualizando progresso',
-              'tool:ask_user': 'Preparando pergunta'}
+              'tool:ask_user': 'Preparando pergunta', 'tool:copy_to_clipboard': 'Copiando para o clipboard'}
     phase = record.get('phase')
     label = labels.get(phase, 'Trabalhando') if isinstance(phase, str) else 'Trabalhando'
     started = record.get('phase_started')

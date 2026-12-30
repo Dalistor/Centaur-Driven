@@ -2,6 +2,8 @@
 
 ## Não lançado
 
+- Peça "copie isso" e a IA coloca o texto exato no clipboard (`copy_to_clipboard`), sem selecionar na tela. No modo
+  `ask` pede aprovação. No Linux usa `wl-clipboard` ou `xclip`; no WSL, `clip.exe`; no macOS, `pbcopy`.
 - Compactação automática deixa de falhar por prazo curto: o limite sobe de 2 para 6 minutos, o resumo pela
   sessão ativa usa no máximo metade dele e cada requisição seguinte reserva tempo para outra tentativa.
 - O resumo pela sessão ativa do Claude, que lê o histórico do cache, passa a funcionar em conversas com

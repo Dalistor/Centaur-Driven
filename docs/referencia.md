@@ -857,6 +857,9 @@ O Centaur solicita o protocolo Kitty com texto associado para preservar maiúscu
 acentos e composição Unicode ao reconhecer Shift+Espaço. O protocolo é suspenso
 durante o cadastro de chaves com entrada oculta e restaurado ao voltar ao chat.
 
+Para o caminho inverso, peça à IA para copiar um trecho: ela usa `copy_to_clipboard`, que põe o texto exato no
+clipboard, sem as bordas e quebras de linha da tela. No modo `ask` há confirmação com prévia; subagentes não copiam.
+
 No Linux, instale `xclip` para X11 ou `wl-clipboard` para Wayland. No macOS, imagens usam
 Pillow e texto usa `pbpaste`. Em SSH, o clipboard é da máquina que executa o Centaur;
 cole caminhos acessíveis nessa máquina. Colagem lê o clipboard apenas por ação explícita,

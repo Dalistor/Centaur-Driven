@@ -460,6 +460,8 @@ class SubagentTools:
                      else ProjectTools(self.workroot, approve, project=self.root, **settings))
             tools.agent_approve, tools.agent_ask = self.approve_callback, self.ask_callback
             tools.executor = True  # A checagem de fim de turno é do principal, com o trabalho integrado.
+            # O clipboard é um só e é do usuário: quem copia é o principal.
+            tools.definitions = [entry for entry in tools.definitions if entry['function']['name'] != 'copy_to_clipboard']
             tools.owned = owned
             if explore:
                 # Sem ferramentas de gravação no schema e, por garantia, sem posse de arquivo algum.

@@ -275,6 +275,7 @@ As conversas são apagadas **64 horas depois de criadas**. Guarde fora delas o q
 | Ctrl+O | Mostra ou oculta os detalhes das ações |
 | Shift+← e depois Tab | Mostra conversas e subagentes |
 | Ctrl+V · Ctrl+S | Cola imagem ou arquivo · captura a tela |
+| Peça "copie isso" | A IA coloca o texto no clipboard, pronto para colar |
 | Ctrl+Q | Sai |
 
 ## Permissões
