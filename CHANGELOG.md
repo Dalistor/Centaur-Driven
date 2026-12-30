@@ -1,6 +1,6 @@
 # Changelog
 
-## Não lançado
+## 1.15.0 — 2026-12-30
 
 - Peça "copie isso" e a IA coloca o texto exato no clipboard (`copy_to_clipboard`), sem selecionar na tela. No modo
   `ask` pede aprovação. No Linux usa `wl-clipboard` ou `xclip`; no WSL, `clip.exe`; no macOS, `pbcopy`.
