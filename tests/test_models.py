@@ -7,7 +7,8 @@ import unittest
 from unittest.mock import patch
 
 from centaur_cli import models
-from centaur_cli.graphics import DOT_BITS, GLINT_START, REVEAL_SECONDS, Renderer, SPIN_SECONDS, WelcomeAnimation
+from centaur_cli.graphics import (DOT_BITS, GLINT_AT, OPENING_SECONDS, REARM_AT, SHOT_AT, Pose, Renderer,
+                                  WelcomeAnimation, pose_at, rasterize)
 from centaur_cli.history import ChatStore
 from centaur_cli.native_client import NativeClient
 from centaur_cli.settings import ConfigPicker
@@ -190,46 +191,72 @@ def dots(frame):
 
 
 class OpeningTests(unittest.TestCase):
-    def test_mark_is_drawn_from_the_tails_to_the_tip_and_ends_as_the_static_pose(self):
+    def test_limbs_are_traced_from_the_grip_to_the_tips(self):
         renderer = Renderer()
-        final = dots(renderer.frame(36, 16))
-        self.assertEqual(dots(renderer.frame(36, 16, 0, reveal=0)), set())
-        widths = []
-        for reveal in (.25, .5, .75):
-            partial = dots(renderer.frame(36, 16, 0, reveal=reveal))
-            self.assertTrue(partial and partial < final)
-            widths.append(max(x for x, _ in partial))
-        self.assertEqual(widths, sorted(widths))
-        self.assertLess(widths[0], max(x for x, _ in final) * .5)
-        self.assertEqual(dots(renderer.frame(36, 16, 0, reveal=1)), final)
+        self.assertEqual(dots(renderer.frame(36, 16, 0)), set())
+        heights = []
+        for seconds in (.15, .25, .35):
+            partial = dots(renderer.frame(36, 16, seconds / OPENING_SECONDS))
+            self.assertTrue(partial)
+            heights.append(max(y for _, y in partial) - min(y for _, y in partial))
+        self.assertEqual(heights, sorted(set(heights)))
+
+    def test_shot_crosses_the_whole_stage_and_the_bow_ends_drawn_again(self):
+        renderer = Renderer()
+        for trail in (0, 20, 100):
+            with self.subTest(trail=trail):
+                stage = (36 + trail) * 2
+                reached = [max(x for x, _ in dots(renderer.frame(36, 16, seconds / OPENING_SECONDS, trail=trail)))
+                           for seconds in (SHOT_AT + .03, SHOT_AT + .2)]
+                self.assertGreaterEqual(reached[1], stage - 2)
+                before_rearm = pose_at(REARM_AT - .01)
+                self.assertGreater(before_rearm.flight, 1)
+                self.assertTrue(abs(before_rearm.pull) < .05)
+                resting = renderer.frame(36, 16, 1, trail=trail)
+                self.assertEqual(dots(resting), dots(renderer.frame(36, 16)))
 
     def test_highlight_changes_light_but_never_the_shape(self):
-        renderer = Renderer()
-        plain, lit = renderer.frame(36, 16), renderer.frame(36, 16, glint=0.0)
-        self.assertEqual(dots(plain), dots(lit))
-        self.assertGreater(sum(cell.shade for row in lit for cell in row), sum(cell.shade for row in plain for cell in row))
-        self.assertEqual(renderer.frame(36, 16, glint=9.0), plain)
+        plain = rasterize(36, 16, Pose())
+        lit = rasterize(36, 16, Pose(glint=.2))
+        self.assertEqual(set(plain), set(lit))
+        self.assertGreater(sum(shade for shade, _ in lit.values()), sum(shade for shade, _ in plain.values()))
+        self.assertEqual({dot: accent for dot, (_, accent) in plain.items()},
+                         {dot: accent for dot, (_, accent) in lit.items()})
+        self.assertEqual(rasterize(36, 16, Pose(glint=9.0)), plain)
 
-    def test_sequence_reveals_then_glints_then_rests_and_companions_follow_the_clock(self):
+    def test_sequence_ends_at_rest_and_companions_follow_the_clock(self):
+        self.assertIsNone(pose_at(SHOT_AT).glint)
+        self.assertIsNotNone(pose_at(GLINT_AT + .1).glint)
+        self.assertEqual(pose_at(OPENING_SECONDS), Pose())
         animation = WelcomeAnimation()
-        calls = []
-        original = animation.renderer.frame
-        animation.renderer.frame = lambda *args, **options: calls.append(options) or original(*args, **options)
         animation.frame(26, 10, 0)
-        self.assertEqual((calls[-1]['reveal'], calls[-1]['glint']), (0.0, None))
-        self.assertEqual((animation.staged(.7, 1.2), animation.staged(2.1)), (0.0, 0.0))
-        animation.frame(26, 10, REVEAL_SECONDS / 2)
-        self.assertTrue(0 < calls[-1]['reveal'] < 1)
-        animation.frame(26, 10, REVEAL_SECONDS + .2)
-        self.assertEqual((calls[-1]['reveal'], calls[-1]['glint']), (1.0, None))
-        self.assertTrue(0 < animation.staged(.7, 1.2) < 1)
-        animation.frame(26, 10, SPIN_SECONDS * (GLINT_START + .1))
-        self.assertTrue(-1.5 < calls[-1]['glint'] < 1.5)
-        self.assertEqual(animation.staged(2.1), 1.0)
-        final = animation.frame(26, 10, SPIN_SECONDS + 1)
-        self.assertEqual((calls[-1]['reveal'], calls[-1]['glint']), (1.0, None))
+        self.assertEqual((animation.staged(1.3, .6), animation.staged(2.0)), (0.0, 0.0))
+        animation.frame(26, 10, 1.6)
+        self.assertTrue(0 < animation.staged(1.3, .6) < 1)
+        final = animation.frame(26, 10, OPENING_SECONDS + 1)
         self.assertEqual(final, Renderer().frame(26, 10))
-        self.assertEqual((animation.active, animation.staged(.7, 1.2)), (False, 1.0))
+        self.assertEqual((animation.active, animation.staged(1.3, .6)), (False, 1.0))
+
+    def test_block_name_appears_with_the_shot_and_only_where_it_fits(self):
+        self.addCleanup(setattr, WelcomeAnimation, 'opening_played', False)
+        for size, block in (((32, 120), True), ((24, 80), True), ((20, 80), True), ((17, 80), False), ((32, 46), False)):
+            with self.subTest(size=size), patch('centaur_cli.appearance.time.monotonic') as clock:
+                wizard = StartupWizard('claude', 'sonnet', 'default')
+                clock.return_value = 0
+                wizard.draw_opening(Screen(size))
+                clock.return_value = 1.0
+                early = Screen(size)
+                wizard.draw_opening(early)
+                self.assertNotIn('█', early.text())
+                self.assertNotIn('C E N', early.text())
+                clock.return_value = 9.0
+                done = Screen(size)
+                self.assertTrue(wizard.draw_opening(done))
+                text = done.text()
+                self.assertEqual('█' in text, block)
+                self.assertEqual('C E N T A U R' in text, not block)
+                self.assertIn('HUMAN INTENT. AMPLIFIED.', text)
+                self.assertIn('Enter continua', text)
 
     def test_reduced_motion_shows_everything_at_once(self):
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {'CENTAUR_REDUCED_MOTION': '1'}):

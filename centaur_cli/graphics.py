@@ -1,7 +1,7 @@
-"""Small CPU renderer: convergence ribbons, lighting, depth and Unicode Braille.
+"""Small CPU renderer: the drawn bow, its shot and Unicode Braille.
 
-No terminal I/O or dependencies live here. One cached mesh is projected into a
-bounded 2 × 4 dot grid; the view owns colors and writes the resulting cells.
+No terminal I/O or dependencies live here. The mark is rasterized into a bounded
+2 × 4 dot grid; the view owns colors and writes the resulting cells.
 """
 
 from dataclasses import dataclass
@@ -9,135 +9,97 @@ from functools import lru_cache
 import math
 
 FRAME_SECONDS = 1 / 30
-SPIN_SECONDS = 4.8
-# The mark is drawn from the tails to the shared tip while the turn is still slow,
-# and a highlight crosses it as the turn settles into the front pose.
-REVEAL_SECONDS = 1.1
-GLINT_START = .8
+# Trace the limbs, pull the string, shoot across the screen, draw again, one highlight.
+OPENING_SECONDS = 2.8
+TRACE_SECONDS = .5
+SHOT_AT = 1.2
+REARM_AT = 1.7
+WAKE_SECONDS = .9
+GLINT_AT = 2.3
 MAX_COLUMNS, MAX_ROWS = 36, 16
-GRID = 112
-EXTENT = 1.05
-STEP = EXTENT * 2 / (GRID - 1)
+MAX_TRAIL = 240  # Extra columns to the right of the mark, crossed by the arrow.
 DOT_BITS = ((1, 8), (2, 16), (4, 32), (64, 128))
+DIM, LIT, BRIGHT = 2, 9, 14
+SEGMENTS = 20
+ARROW_LENGTH, NOCK = 1.94, -.94
+HEAD_LENGTH, HEAD_SLOPE = .36, .6
+
+# Pixel letters, 5 × 6; two pixel rows share one terminal row through half blocks.
+LETTERS = {
+    'C': ('.####', '#....', '#....', '#....', '#....', '.####'),
+    'E': ('#####', '#....', '####.', '#....', '#....', '#####'),
+    'N': ('#...#', '##..#', '#.#.#', '#.#.#', '#..##', '#...#'),
+    'T': ('#####', '..#..', '..#..', '..#..', '..#..', '..#..'),
+    'A': ('.###.', '#...#', '#...#', '#####', '#...#', '#...#'),
+    'U': ('#...#', '#...#', '#...#', '#...#', '#...#', '.###.'),
+    'R': ('####.', '#...#', '#...#', '####.', '#..#.', '#...#'),
+}
+LETTER_WIDTH, LETTER_GAP, LETTER_ROWS = 5, 2, 3
+
+
+@lru_cache(maxsize=None)
+def block_letter(letter):
+    """Three rows of half blocks for one letter of the wordmark."""
+    pixels = LETTERS[letter]
+    return tuple(''.join(' ▀▄█'[(top == '#') + 2 * (bottom == '#')] for top, bottom in zip(pixels[row], pixels[row + 1]))
+                 for row in range(0, 6, 2))
+
+
+def clamp(value):
+    return max(0.0, min(1.0, value))
 
 
 def smooth(t):
-    t = max(0.0, min(1.0, t))
-    return t * t * t * (t * (t * 6 - 15) + 10)
+    t = clamp(t)
+    return t * t * (3 - 2 * t)
 
 
-def polygon(x, y, vertices):
-    inside = False
-    previous = vertices[-1]
-    for point in vertices:
-        ax, ay = previous
-        bx, by = point
-        if (ay > y) != (by > y) and x < (bx - ax) * (y - ay) / (by - ay) + ax:
-            inside = not inside
-        previous = point
-    return inside
+def settle_out(t):
+    return 1 - (1 - clamp(t)) ** 3
 
 
-def ribbon(mirrored=False):
-    """Two slim cubic bands meet at a single tip; width tapers at the junction."""
-    control = ((-.80, -.67), (-.06, -.72), (.18, -.23), (.90, 0.0))
-    left, right = [], []
-    for step in range(49):
-        t, u = step / 48, 1 - step / 48
-        x, y = (sum(weight * point[axis] for weight, point in zip(
-            (u ** 3, 3 * u * u * t, 3 * u * t * t, t ** 3), control)) for axis in (0, 1))
-        dx, dy = (3 * sum(weight * (b[axis] - a[axis]) for weight, a, b in zip(
-            (u * u, 2 * u * t, t * t), control, control[1:])) for axis in (0, 1))
-        length = math.hypot(dx, dy)
-        # Full band width is about .13 world units, with a pointed shared tip.
-        width = (.065 + .008 * math.sin(math.pi * t)) * (1 - smooth((t - .78) / .22))
-        nx, ny = -dy / length * width, dx / length * width
-        sign = -1 if mirrored else 1
-        left.append((x + nx, (y + ny) * sign))
-        right.append((x - nx, (y - ny) * sign))
-    return tuple(left + list(reversed(right)))
+@dataclass(frozen=True)
+class Pose:
+    """What the bow is doing at one instant; the defaults are the resting mark."""
+    pull: float = 1.0    # 0 is the relaxed string, 1 fully drawn; negative while it recoils.
+    arrow: float = 1.0   # Visible fraction of the arrow.
+    flight: float = 0.0  # 0..1 of the way out of the stage.
+    wake: float = 0.0    # Density of the trail left by the shot.
+    trace: float = 1.0   # Limbs drawn from the grip to the tips.
+    glint: float = None  # Position of the passing highlight.
+    tense: bool = False
 
 
-# Human judgment (silver) and AI execution (green), converging on one direction.
-UPPER_RIBBON = ribbon()
-LOWER_RIBBON = ribbon(mirrored=True)
-ARROWHEAD = ((.82, -.075), (1.01, 0.0), (.82, .075))
+def pose_at(seconds):
+    if seconds >= OPENING_SECONDS:
+        return Pose()
+    flight = 0.0
+    if seconds < SHOT_AT:
+        pull, arrow = smooth((seconds - .4) / .65), smooth((seconds - .35) / .4)
+    elif seconds < REARM_AT:
+        since, arrow = seconds - SHOT_AT, 1.0
+        flight = (since / .24) ** 1.5
+        pull = (1 - since / .05 if since < .05 else
+                -.26 * math.exp(-7 * (since - .05)) * math.cos(38 * (since - .05)))
+    else:
+        pull, arrow = settle_out((seconds - REARM_AT) / .7), settle_out((seconds - REARM_AT) / .6)
+    return Pose(pull=pull, arrow=arrow, flight=flight,
+                wake=clamp(1 - (seconds - SHOT_AT) / WAKE_SECONDS) if seconds >= SHOT_AT else 0.0,
+                trace=smooth(seconds / TRACE_SECONDS),
+                glint=-1.4 + 2.9 * (seconds - GLINT_AT) / .5 if seconds > GLINT_AT else None,
+                tense=1.0 < seconds < SHOT_AT)
 
 
-def material(x, y):
-    # A slender green arrow crosses the negative space and projects past the tip.
-    if (-.72 <= x <= .88 and abs(y) <= .013) or polygon(x, y, ARROWHEAD):
-        return 2
-    if polygon(x, y, LOWER_RIBBON):
-        return 2
-    if polygon(x, y, UPPER_RIBBON):
-        return 1
-    return 0
-
-
-@lru_cache(maxsize=4)
-def flat_symbol(columns, rows, ascii_only=False):
-    """Static block/ASCII fallback derived from the same vector mark."""
-    scale = min((columns * 2 - 3) / 2.12, (rows * 4 - 3) / 2.12)
-    lines = []
-    for row in range(rows):
-        line = []
-        for col in range(columns):
-            top, bottom = False, False
-            for dy in range(4):
-                for dx in range(2):
-                    x = (col * 2 + dx - columns) / scale
-                    y = (row * 4 + dy - rows * 2) / scale
-                    if material(x, y):
-                        if dy < 2:
-                            top = True
-                        else:
-                            bottom = True
-            line.append('#' if ascii_only and (top or bottom) else ' ' if ascii_only else
-                        '█' if top and bottom else '▀' if top else '▄' if bottom else ' ')
-        lines.append(''.join(line))
-    return tuple(lines)
-
-
-@lru_cache(maxsize=1)
-def mesh():
-    """Cache a bevelled, double-sided relief and side walls once per process."""
-    materials = [material(col * STEP - EXTENT, row * STEP - EXTENT)
-                 for row in range(GRID) for col in range(GRID)]
-    distance = [GRID if m else 0.0 for m in materials]
-    # Two chamfer passes approximate distance to the silhouette's boundary.
-    for reverse in (False, True):
-        indices = range(GRID * GRID - 1, -1, -1) if reverse else range(GRID * GRID)
-        for i in indices:
-            if not materials[i]:
-                continue
-            row, col = divmod(i, GRID)
-            offsets = ((1, 0), (0, 1), (1, 1), (-1, 1)) if reverse else (
-                (-1, 0), (0, -1), (-1, -1), (1, -1))
-            for dx, dy in offsets:
-                if 0 <= col + dx < GRID and 0 <= row + dy < GRID:
-                    distance[i] = min(distance[i], distance[i + dy * GRID + dx]
-                                      + (math.sqrt(2) if dx and dy else 1))
-    result = []
-    for row in range(1, GRID - 1):
-        for col in range(1, GRID - 1):
-            i = row * GRID + col
-            if not materials[i]:
-                continue
-            x, y = col * STEP - EXTENT, row * STEP - EXTENT
-            gx = distance[i + 1] - distance[i - 1]
-            gy = distance[i + GRID] - distance[i - GRID]
-            length = math.hypot(gx, gy) or 1
-            edge = max(0.0, 1.0 - distance[i] * STEP / .065)
-            nz = math.sqrt(1 - edge * edge)
-            z = .065 + .065 * nz
-            nx, ny = -gx / length * edge, -gy / length * edge
-            for sign in (-1, 1):
-                result.append((x, y, z * sign, nx, ny, nz * sign, materials[i] == 2))
-            if distance[i] <= 1.5:
-                for z in (-.06, 0, .06):
-                    result.append((x, y, z, -gx / length, -gy / length, 0, materials[i] == 2))
-    return tuple(result)
+def limb(pull):
+    """Centre line of one limb, from the grip to the tip; the other limb mirrors it."""
+    control = ((.31, .13), (.37, .56), (.13 - .06 * pull, .82), (-.1 - .3 * pull, .97 - .09 * pull))
+    points = []
+    for step in range(SEGMENTS + 1):
+        t = step / SEGMENTS
+        u = 1 - t
+        weights = (u ** 3, 3 * u * u * t, 3 * u * t * t, t ** 3)
+        points.append(tuple(sum(w * point[axis] for w, point in zip(weights, control)) for axis in (0, 1)))
+    return points
 
 
 @dataclass(frozen=True)
@@ -147,93 +109,133 @@ class Cell:
     accent: bool = False
 
 
+def rasterize(columns, rows, pose, trail=0):
+    """Lit dots as {(x, y): (shade, accent)}. Human judgment is silver, AI execution green."""
+    width, half = columns * 2, rows * 2
+    stage = width + trail * 2
+    scale = max(.5, min((min(width, half * 2.25) - 3) / 1.98, (half * 2 - 3) / 1.82))
+
+    def column(x):
+        return (x - .03) * scale + (width - 1) / 2
+
+    def world(i):
+        return (i - (width - 1) / 2) / scale + .03
+
+    def span(left, right):
+        return range(max(0, math.ceil(column(left))), min(stage - 1, math.floor(column(right))) + 1)
+
+    dots = {}
+
+    def mirrored(i, r, shade):
+        dots[i, half - 1 - r] = shade, False
+        dots[i, half + r] = shade, True
+
+    points = limb(pose.pull)
+    tip_x, tip_y = points[-1]
+    nock = tip_x + (NOCK - tip_x) * max(0.0, pose.pull) - .35 * min(0.0, pose.pull)
+    # The string appears once both limbs are traced.
+    if pose.trace > .98:
+        reach = .56 / scale * math.hypot(tip_x - nock, tip_y) / tip_y
+        for r in range(half):
+            distance = (r + .5) / scale
+            if distance >= tip_y:
+                break
+            x = nock + (tip_x - nock) * distance / tip_y
+            for i in span(x - reach, x + reach):
+                mirrored(i, r, LIT if pose.tense else DIM)
+    # Only the dots around each segment are measured; both limbs share the result.
+    nearest = {}
+    for step, ((ax, ay), (bx, by)) in enumerate(zip(points, points[1:])):
+        dx, dy = bx - ax, by - ay
+        length = dx * dx + dy * dy
+        margin = max(.105 * (1 - step / SEGMENTS) ** .7 + .026, .8 / scale)
+        top = max(0, math.ceil((min(ay, by) - margin) * scale - .5))
+        bottom = min(half - 1, math.floor((max(ay, by) + margin) * scale - .5))
+        for i in span(min(ax, bx) - margin, max(ax, bx) + margin):
+            x = world(i) - ax
+            for r in range(top, bottom + 1):
+                y = (r + .5) / scale - ay
+                along = clamp((x * dx + y * dy) / length)
+                ex, ey = x - along * dx, y - along * dy
+                distance = math.hypot(ex, ey)
+                if distance < nearest.get((i, r), (math.inf,))[0]:
+                    nearest[i, r] = distance, (step + along) / SEGMENTS, ex * dy - ey * dx > 0
+    for (i, r), (distance, at, outer) in nearest.items():
+        band = max(.105 * (1 - at) ** .7 + .026, .8 / scale)
+        if distance > band or (pose.trace < 1 and at >= pose.trace) or (r + .5) / scale <= .1:
+            continue
+        shade = BRIGHT if outer and distance > band * .3 else DIM if not outer and distance > band * .45 else LIT
+        if pose.trace < 1 and pose.trace - at < .12:
+            shade = BRIGHT  # The bright point that draws the limb.
+        mirrored(i, r, shade)
+
+    edge = world(stage)
+    tail = nock + pose.flight * (edge + 1.2)
+    head = tail + ARROW_LENGTH * pose.arrow
+    shaft = [r for r in range(half) if (r + .5) / scale <= max(.026, .62 / scale)]
+    if pose.wake > 0:
+        for i in span(.4, min(tail, edge)):
+            for r in shaft:
+                for y in (half - 1 - r, half + r):
+                    if ((i * 7 + y * 13) % 17) / 17 < pose.wake * 1.25 - .4 * world(i) / edge:
+                        dots[i, y] = LIT if pose.wake > .6 else DIM, True
+    if pose.arrow > .02:
+        if pose.arrow > .5:
+            for i in span(head - HEAD_LENGTH, head):
+                for r in range(half):
+                    distance = (r + .5) / scale
+                    if distance > (head - world(i)) * HEAD_SLOPE:
+                        break
+                    for y in (half - 1 - r, half + r):
+                        dots[i, y] = BRIGHT if distance < .07 else LIT, True
+        for i in span(tail, head - .1):
+            for r in shaft:
+                for y in (half - 1 - r, half + r):
+                    dots[i, y] = BRIGHT, True
+    if pose.glint is not None:
+        for (i, y), (_, accent) in dots.items():
+            if abs(world(i) + .4 * (y - half + .5) / scale - pose.glint) < .16:
+                dots[i, y] = BRIGHT, accent
+    return dots
+
+
+@lru_cache(maxsize=4)
+def flat_symbol(columns, rows, ascii_only=False):
+    """Static block/ASCII fallback derived from the same dots."""
+    halves = {}
+    for (x, y), (_, accent) in rasterize(columns, rows, Pose()).items():
+        key = x // 2, y // 2
+        halves[key] = halves.get(key, 0) + (1 if accent else -1)
+    lines = []
+    for row in range(rows):
+        line = []
+        for col in range(columns):
+            top, bottom = (halves.get((col, row * 2 + offset)) for offset in (0, 1))
+            lit = (top is not None) + 2 * (bottom is not None)
+            glyph = '#' if ascii_only and lit else ' ▀▄█'[lit]
+            line.append(Cell(glyph, LIT, bool(lit) and (top or 0) + (bottom or 0) >= 0))
+        lines.append(tuple(line))
+    return tuple(lines)
+
+
 class Renderer:
-    def frame(self, columns, rows, progress=1.0, reveal=1.0, glint=None):
-        """reveal draws the mark from left to right; glint is the position of a passing highlight."""
-        if not (1 <= columns <= MAX_COLUMNS and 1 <= rows <= MAX_ROWS):
+    def frame(self, columns, rows, progress=1.0, trail=0):
+        """progress covers the whole opening; trail adds columns for the arrow to cross."""
+        if not (1 <= columns <= MAX_COLUMNS and 1 <= rows <= MAX_ROWS and 0 <= trail <= MAX_TRAIL):
             raise ValueError('Graphic stage exceeds the bounded renderer.')
-        progress = max(0.0, min(1.0, progress))
-        phase = smooth(progress)
-        angle = math.tau * phase if progress < 1 else 0.0
-        tilt = math.sin(math.tau * phase) * .08 if progress < 1 else 0.0
-        sy, cy = math.sin(angle), math.cos(angle)
-        sx, cx = math.sin(tilt), math.cos(tilt)
-        dot_columns, dot_rows = columns * 2, rows * 4
-        scale = min((dot_columns - 3) / 2.12, (dot_rows - 3) / 2.12)
-        # Foreshortened surfaces cover fewer dots; retain their side walls.
-        coverage_threshold = min(.28, (STEP * scale) ** 2) * (.35 + .65 * abs(cy))
-        depth_tolerance = STEP * 2 + abs(sy) / max(1.0, scale)
-        depth = [-math.inf] * (dot_columns * dot_rows)
-        shades = [0.0] * len(depth)
-        coverage = [0.0] * len(depth)
-        accents = [False] * len(depth)
-        fade = .55 + .45 * smooth(progress / .12)
-        front = math.inf if reveal >= 1 else -EXTENT + max(0.0, reveal) * EXTENT * 2.1
-        half_columns, half_rows = dot_columns / 2 - .5, dot_rows / 2 - .5
-        step_scale = STEP * scale
-        for x, y, z, nx, ny, nz, accent in mesh():
-            if x > front:
-                continue
-            normal_x, normal_z = nx * cy + nz * sy, -nx * sy + nz * cy
-            normal_y, normal_z = ny * cx - normal_z * sx, ny * sx + normal_z * cx
-            # The relief is a thin double-sided sheet: faces turned away are hidden by the
-            # near side, so skip them before projecting. Side walls (normal_z near 0) stay.
-            if normal_z < -.25:
-                continue
-            px, pz = x * cy + z * sy, -x * sy + z * cy
-            py, pz = y * cx - pz * sx, y * sx + pz * cx
-            perspective = 4.0 / (4.0 - pz)
-            projected_x = half_columns + px * scale * perspective
-            projected_y = half_rows + py * scale * perspective
-            col, row = math.floor(projected_x), math.floor(projected_y)
-            if not (-1 <= col < dot_columns and -1 <= row < dot_rows):
-                continue
-            fraction_x, fraction_y = projected_x - col, projected_y - row
-            diffuse = -.40 * normal_x - .52 * normal_y + .75 * normal_z
-            gloss = -.20 * normal_x - .30 * normal_y + .93 * normal_z
-            light = .20 + (.63 * diffuse if diffuse > 0 else 0) + (.30 * gloss ** 18 if gloss > 0 else 0) \
-                + (1 - abs(normal_z)) ** 2 * .18
-            light = (light if light < 1 else 1.0) * fade
-            if front - x < .12:
-                light = min(1.0, light + .6 * (1 - (front - x) / .12))  # The bright point that draws the line.
-            if glint is not None:
-                light = min(1.0, light + .6 * max(0.0, 1 - abs(x + .45 * y - glint) / .22))
-            # Distribute surface coverage across neighboring dots instead of
-            # inflating every sample into an opaque L-shaped splat.
-            area = step_scale * perspective
-            area = area * area if area < 1 else 1.0
-            i = row * dot_columns + col
-            for c, r, i, weight in ((col, row, i, (1 - fraction_x) * (1 - fraction_y)),
-                                    (col + 1, row, i + 1, fraction_x * (1 - fraction_y)),
-                                    (col, row + 1, i + dot_columns, (1 - fraction_x) * fraction_y),
-                                    (col + 1, row + 1, i + dot_columns + 1, fraction_x * fraction_y)):
-                if weight and 0 <= c < dot_columns and 0 <= r < dot_rows:
-                    known = depth[i]
-                    if pz > known + depth_tolerance:
-                        depth[i], shades[i], accents[i] = pz, light, accent
-                        coverage[i] = area * weight
-                    elif pz - known >= -depth_tolerance:
-                        coverage[i] += area * weight
-                        if pz > known:
-                            depth[i], shades[i], accents[i] = pz, light, accent
-        result = []
-        for row in range(rows):
-            line = []
-            for col in range(columns):
-                bits, light, count, accent_count = 0, 0.0, 0, 0
-                for dy, pair in enumerate(DOT_BITS):
-                    for dx, bit in enumerate(pair):
-                        i = (row * 4 + dy) * dot_columns + col * 2 + dx
-                        if coverage[i] >= coverage_threshold:
-                            bits |= bit
-                            light += shades[i]
-                            count += 1
-                            accent_count += accents[i]
-                line.append(Cell(chr(0x2800 + bits) if bits else ' ',
-                                 min(15, round(light / count * 15)) if count else 0,
-                                 accent_count * 2 >= count if count else False))
-            result.append(tuple(line))
-        return tuple(result)
+        dots = rasterize(columns, rows, pose_at(clamp(progress) * OPENING_SECONDS), trail)
+        cells = {}
+        for (x, y), (shade, accent) in dots.items():
+            cell = cells.setdefault((x // 2, y // 4), [0, 0, 0, 0])
+            cell[0] |= DOT_BITS[y % 4][x % 2]
+            cell[1] += shade
+            cell[2] += 1
+            cell[3] += accent
+        blank = Cell(' ')
+        return tuple(tuple(
+            Cell(chr(0x2800 + cell[0]), round(cell[1] / cell[2]), cell[3] * 2 >= cell[2])
+            if (cell := cells.get((col, row))) else blank
+            for col in range(columns + trail)) for row in range(rows))
 
 
 class WelcomeAnimation:
@@ -242,7 +244,7 @@ class WelcomeAnimation:
 
     def __init__(self):
         self.renderer = Renderer()
-        self.elapsed = SPIN_SECONDS if WelcomeAnimation.opening_played else 0.0
+        self.elapsed = OPENING_SECONDS if WelcomeAnimation.opening_played else 0.0
         self.previous = None
         self.cached_key = None
         self.cached_frame = None
@@ -254,7 +256,7 @@ class WelcomeAnimation:
 
     def settle(self):
         """Skip to the final pose, e.g. when the opening already played on the previous screen."""
-        self.elapsed = SPIN_SECONDS
+        self.elapsed = OPENING_SECONDS
         self.pause()
 
     def staged(self, start, duration=0.0):
@@ -268,25 +270,22 @@ class WelcomeAnimation:
         self.previous = None
         self.cached_key = None
 
-    def frame(self, columns, rows, now, reduced=False, editing=False):
+    def frame(self, columns, rows, now, reduced=False, editing=False, trail=0):
         if reduced or editing:
             self.pause()
             if editing:
-                self.elapsed = SPIN_SECONDS
+                self.elapsed = OPENING_SECONDS
             progress = 1.0
         else:
             if self.previous is not None:
-                self.elapsed = min(SPIN_SECONDS, self.elapsed + max(0, now - self.previous))
+                self.elapsed = min(OPENING_SECONDS, self.elapsed + max(0, now - self.previous))
             self.previous = now
-            progress = self.elapsed / SPIN_SECONDS
-            self.active = self.elapsed < SPIN_SECONDS
-        key = (columns, rows, int(round(progress * SPIN_SECONDS / FRAME_SECONDS)))
+            progress = self.elapsed / OPENING_SECONDS
+            self.active = self.elapsed < OPENING_SECONDS
+        trail = trail if progress < 1 else 0  # Only the shot leaves the mark's own box.
+        key = (columns, rows, trail, int(round(progress * OPENING_SECONDS / FRAME_SECONDS)))
         if key != self.cached_key:
-            sampled_progress = min(1.0, key[2] * FRAME_SECONDS / SPIN_SECONDS)
-            moving = sampled_progress < 1
-            reveal = smooth(sampled_progress * SPIN_SECONDS / REVEAL_SECONDS) if moving else 1.0
-            glint = (-1.5 + 3.0 * (sampled_progress - GLINT_START) / (1 - GLINT_START)
-                     if moving and sampled_progress >= GLINT_START else None)
-            self.cached_frame = self.renderer.frame(columns, rows, sampled_progress, reveal=reveal, glint=glint)
+            sampled_progress = min(1.0, key[3] * FRAME_SECONDS / OPENING_SECONDS)
+            self.cached_frame = self.renderer.frame(columns, rows, sampled_progress, trail=trail)
             self.cached_key = key
         return self.cached_frame

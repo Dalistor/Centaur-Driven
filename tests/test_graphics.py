@@ -6,7 +6,8 @@ import unittest
 from unittest.mock import patch
 
 from centaur_cli.appearance import Palette, TerminalView
-from centaur_cli.graphics import DOT_BITS, FRAME_SECONDS, Renderer, SPIN_SECONDS, WelcomeAnimation
+from centaur_cli.graphics import (FRAME_SECONDS, MAX_TRAIL, OPENING_SECONDS, Pose, Renderer, WelcomeAnimation,
+                                  flat_symbol, rasterize)
 from centaur_cli.history import ChatStore
 from centaur_cli.terminal import Terminal
 from centaur_cli.keyboard import read_key
@@ -14,10 +15,10 @@ from test_terminal_settings import Screen
 
 
 class GraphicsTests(unittest.TestCase):
-    def test_projection_is_deterministic_bounded_and_visible_through_rotation(self):
+    def test_projection_is_deterministic_bounded_and_visible_through_the_opening(self):
         renderer = Renderer()
         for columns, rows in ((36, 16), (26, 10), (1, 1)):
-            for progress in (0, .2, .4, .6, .8, 1):
+            for progress in (.1, .2, .4, .5, .6, .8, 1):
                 frame = renderer.frame(columns, rows, progress)
                 self.assertEqual(len(frame), rows)
                 self.assertTrue(all(len(line) == columns for line in frame))
@@ -31,29 +32,25 @@ class GraphicsTests(unittest.TestCase):
         self.assertTrue(any(cell.accent for line in renderer.frame(36, 16) for cell in line))
         for size in ((0, 1), (37, 16), (36, 17)):
             with self.assertRaises(ValueError): renderer.frame(*size)
+        with self.assertRaises(ValueError): renderer.frame(36, 16, .5, trail=MAX_TRAIL + 1)
 
-    def test_animation_makes_a_full_turn_and_returns_to_front(self):
-        renderer = Renderer()
-        for size in ((36, 16), (26, 10)):
-            stages = []
-            for progress in (0, .35, .5, .65, 1):
-                with self.subTest(size=size, progress=progress):
-                    frame = renderer.frame(*size, progress)
-                    dots = [(x * 2 + dx, y * 4 + dy)
-                            for y, row in enumerate(frame) for x, cell in enumerate(row)
-                            if cell.glyph != ' '
-                            for dy, pair in enumerate(DOT_BITS) for dx, bit in enumerate(pair)
-                            if (ord(cell.glyph) - 0x2800) & bit]
-                    self.assertTrue(dots)
-                    stages.append(dots)
-            front, side, back, other_side, final = stages
-            self.assertEqual(front, final)
-            front_width = max(x for x, _ in front) - min(x for x, _ in front)
-            for edge in (side, other_side):
-                self.assertLess(max(x for x, _ in edge) - min(x for x, _ in edge), front_width * .5)
-            right_tip = [y for x, y in front if x == max(x for x, _ in front)]
-            left_tip = [y for x, y in back if x == min(x for x, _ in back)]
-            self.assertTrue(all(abs(y - size[1] * 2) <= 3 for y in right_tip + left_tip))
+    def test_resting_mark_is_a_symmetric_bow_with_silver_above_and_green_below(self):
+        for columns, rows in ((36, 16), (26, 10), (20, 8)):
+            with self.subTest(size=(columns, rows)):
+                lit = rasterize(columns, rows, Pose())
+                self.assertEqual({(x, rows * 4 - 1 - y) for x, y in lit}, set(lit))
+                right = max(x for x, _ in lit)
+                self.assertTrue(all(abs(y - rows * 2 + .5) < 2 and lit[x, y][1] for x, y in lit if x == right))
+                top, bottom = min(y for _, y in lit), max(y for _, y in lit)
+                self.assertTrue(all(accent == (y == bottom) for (x, y), (_, accent) in lit.items() if y in (top, bottom)))
+                self.assertTrue(0 <= top and bottom < rows * 4 and right < columns * 2)
+
+    def test_block_fallback_keeps_the_colors_of_the_mark(self):
+        symbol = flat_symbol(26, 10)
+        self.assertEqual((len(symbol), {len(line) for line in symbol}), (10, {26}))
+        self.assertFalse(any(cell.accent for cell in symbol[0] if cell.glyph != ' '))
+        self.assertTrue(all(cell.accent for cell in symbol[-1] if cell.glyph != ' '))
+        self.assertEqual({cell.glyph for line in flat_symbol(26, 10, True) for cell in line}, {' ', '#'})
 
     def test_frame_sampling_is_consistent_within_one_animation_tick(self):
         animation = WelcomeAnimation()
@@ -63,7 +60,7 @@ class GraphicsTests(unittest.TestCase):
             second = animation.frame(26, 10, FRAME_SECONDS * 1.1)
         self.assertIs(first, second)
         self.assertEqual(render.call_count, 1)
-        self.assertAlmostEqual(render.call_args.args[2], FRAME_SECONDS / SPIN_SECONDS)
+        self.assertAlmostEqual(render.call_args.args[2], FRAME_SECONDS / OPENING_SECONDS)
 
     def test_visible_clock_pauses_hidden_and_stops_at_final_pose(self):
         animation = WelcomeAnimation()
@@ -77,7 +74,7 @@ class GraphicsTests(unittest.TestCase):
         self.assertEqual(animation.elapsed, 2)
         final = animation.frame(26, 10, 110)
         self.assertFalse(animation.active)
-        self.assertEqual(animation.elapsed, SPIN_SECONDS)
+        self.assertEqual(animation.elapsed, OPENING_SECONDS)
         with patch.object(animation.renderer, 'frame', side_effect=AssertionError('idle render')):
             self.assertIs(animation.frame(26, 10, 200), final)
         animation.replay()

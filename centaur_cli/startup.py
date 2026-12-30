@@ -7,8 +7,8 @@ import threading
 import time
 from types import SimpleNamespace
 
-from .appearance import TerminalView, WORDMARK, TAGLINE, input_window
-from .graphics import FRAME_SECONDS, WelcomeAnimation, mesh
+from .appearance import BANNER_WIDTH, TerminalView, WORDMARK, TAGLINE, input_window
+from .graphics import FRAME_SECONDS, WelcomeAnimation
 from .config import validate
 from .openrouter import OpenRouter
 from .settings import ConfigPicker
@@ -206,10 +206,13 @@ class StartupWizard:
         if height < size[1] + 5 or width < size[0] + 4:
             return False
         self.view.animation.active = False
-        self.view.logo(screen, max(1, (height - size[1] - 4) // 2), (width - size[0]) // 2, size=size)
-        if self.view.graphic_visible and self.view.animation.staged(2.6):
+        # Com espaço, o nome vem em letras de bloco (três linhas mais uma de respiro).
+        banner = height >= size[1] + 8 and width >= BANNER_WIDTH + 4
+        self.view.logo(screen, max(1, (height - size[1] - (6 if banner else 4)) // 2), (width - size[0]) // 2,
+                       size=size, caption='banner' if banner else True, opening=True)
+        if self.view.graphic_visible and self.view.animation.staged(2.3):
             hint = 'Enter continua'
-            self.view.put(screen, height - 2, (width - len(hint)) // 2, hint, 'muted')
+            self.view.put(screen, height - (1 if banner and height == size[1] + 8 else 2), (width - len(hint)) // 2, hint, 'muted')
         screen.refresh()
         return self.view.graphic_visible
 
@@ -229,7 +232,6 @@ class StartupWizard:
         screen.keypad(True)
         self.opening = os.environ.get('CENTAUR_REDUCED_MOTION') != '1'
         if self.opening:
-            mesh()  # Calculada antes do primeiro quadro, fora do relógio da animação.
             try:
                 curses.curs_set(0)
             except curses.error:

@@ -9,7 +9,7 @@ Harness de skills para guiar Codex e Claude Code pelos projetos, com uso princip
 O projeto inclui um executável próprio com interface de terminal,
 histórico por pasta e ferramentas de programação. Requer Python 3.10+ e terminal com curses
 (Linux/macOS). A implementação usa a biblioteca padrão, sem dependências obrigatórias de execução; anexos visuais e captura usam um extra opcional.
-O visual usa o emblema Convergência: duas faixas curvas finas que se encontram, com versão
+O visual usa o emblema Convergência: um arco armado, prata e verde, com versão
 animada Braille e fallback em blocos/ASCII. Fundo padrão do seu terminal, comandos em verde e atalhos discretos. Adapta-se ao tamanho do terminal e respeita `NO_COLOR`.
 Veja as decisões em [DESIGN.md](../DESIGN.md) e os comportamentos em [UX-CONTRACT.md](../UX-CONTRACT.md).
 
@@ -694,19 +694,18 @@ variáveis de ambiente (`CENTAUR_BACKEND`, `CENTAUR_MODEL` / `OPENROUTER_MODEL`,
 e effort salvos de outro backend não são reaproveitados. Cada chat registra modelo, effort e velocidade;
 retomar preserva essas escolhas. Chats antigos usam effort `default` e velocidade `standard`.
 
-O terminal desenha o emblema **Convergência** com um renderizador gráfico próprio: duas
-faixas curvas finas, prateada e verde, que se encontram em uma ponta comum, e uma flecha
-verde fina que atravessa o centro e avança além da junção. O símbolo
+O terminal desenha o emblema **Convergência** com um renderizador gráfico próprio: um arco armado,
+metade prateada e metade verde, com uma flecha verde que passa entre elas. O símbolo
 representa julgamento humano e execução por IA seguindo uma intenção compartilhada.
-A geometria vetorial em relevo tem perspectiva, profundidade, iluminação e rasterização
-Braille Unicode (8 pontos por célula). A sequência faz uma volta completa de 360° em 4,8 segundos, com cadência alvo de 30 FPS, e termina em uma pose frontal estável.
+A rasterização usa Braille Unicode (8 pontos por célula). Em 2,8 segundos, com cadência alvo de
+30 FPS, o arco é traçado, a corda recua, a flecha dispara, o nome aparece e o arco se rearma.
 F5 repete na abertura sem rascunho; digitar encerra o movimento. Seletores e histórico
 pausam o relógio; redimensionar preserva a fase. O renderizador usa apenas a biblioteca
-padrão do Python, com malha em cache e palco limitado para manter o custo previsível.
+padrão do Python, calcula só os pontos do traço e tem palco limitado para manter o custo previsível.
 
-![Renderizador Braille do Centaur em uma sessão de demonstração](cli-graphics.gif)
+![Animação de abertura do Centaur: o arco é traçado, dispara e se rearma](cli-graphics.gif)
 
-*Registro da animação em uma versão anterior; o fundo atual é o padrão do emulador.*
+*Demonstração do renderizador real; no terminal, fundo e cores são os do seu emulador.*
 
 O CLI também mostra indicador de atividade, tempo decorrido, nome da conversa e estado de trabalho.
 As mensagens separam autor e conteúdo; seletores compartilham cores e seleção com o histórico.
@@ -719,7 +718,7 @@ NO_COLOR=1 centaur .
 CENTAUR_GRAPHICS=0 centaur .
 ```
 
-`CENTAUR_REDUCED_MOTION=1` usa a pose final sem giro. `NO_COLOR` remove cores, mantendo
+`CENTAUR_REDUCED_MOTION=1` usa a pose final sem animação. `NO_COLOR` remove cores, mantendo
 seleção por seta/negrito e níveis de brilho por atributos. Terminais sem codificação Braille
 recebem o desenho estático Unicode/ASCII; cores usam os slots ANSI do emulador ou atributos monocromáticos. O CLI preserva rascunho e posição do
 cursor ao redimensionar. Em terminais que interceptem Shift+←, use `/chats`.

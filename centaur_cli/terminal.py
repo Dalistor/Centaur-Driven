@@ -2396,7 +2396,7 @@ class Terminal:
                 screen.clearok(False)
                 screen.untouchwin()
             # Render only while the welcome sequence moves. Idle work retains the
-            # existing 100 ms event cadence and does not reproject the mesh.
+            # existing 100 ms event cadence and does not redraw the mark.
             timeout = max(1, round((FRAME_SECONDS - (time.monotonic() - frame_start)) * 1000)) \
                 if focused and self.view.animation.active else 100
             screen.timeout(timeout)

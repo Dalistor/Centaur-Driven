@@ -1,5 +1,12 @@
 # Changelog
 
+## Não lançado
+
+- Nova marca: a Convergência vira um arco armado, metade prata e metade verde, com a flecha verde no centro.
+- Nova abertura, de 4,8 s para 2,8 s: o arco é traçado, arma, dispara a flecha pela tela e se rearma,
+  enquanto o nome aparece em letras de bloco quando há espaço. `CENTAUR_REDUCED_MOTION`,
+  `CENTAUR_GRAPHICS=0`, F5 e pular com qualquer tecla continuam iguais.
+
 ## 1.15.0 — 2026-12-30
 
 - Peça "copie isso" e a IA coloca o texto exato no clipboard (`copy_to_clipboard`), sem selecionar na tela. No modo

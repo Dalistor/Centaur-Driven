@@ -11,10 +11,13 @@ from . import __version__, goal, skill_catalog
 from .keyboard import newline_hint
 from .credits import CreditBalance, credit_label
 from .native_usage import native_label
-from .graphics import WelcomeAnimation, flat_symbol, mesh
+from .graphics import (LETTER_GAP, LETTER_ROWS, LETTER_WIDTH, MAX_TRAIL, SHOT_AT, WelcomeAnimation,
+                       block_letter, flat_symbol)
 
 WORDMARK = 'C E N T A U R'
 TAGLINE = 'HUMAN INTENT. AMPLIFIED.'
+BANNER = WORDMARK.replace(' ', '')
+BANNER_WIDTH = len(BANNER) * (LETTER_WIDTH + LETTER_GAP) - LETTER_GAP
 FIELD_MARGIN = 4
 FIELD_PADDING = 2
 
@@ -204,7 +207,36 @@ class TerminalView:
         chat = getattr(terminal, 'chat', None) or {}  # A configuração inicial ainda não tem chat.
         return 'goal_line' if goal.engaged(chat) else 'line'
 
-    def logo(self, screen, row, column, compact=False, terminal=None, size=None, caption=True):
+    def cells(self, screen, row, column, line):
+        """Write one row of the mark, grouping adjacent cells that share a style."""
+        x = 0
+        while x < len(line):
+            cell = line[x]
+            if cell.glyph == ' ':
+                x += 1
+                continue
+            end = x + 1
+            while end < len(line) and (line[end].shade, line[end].accent) == (cell.shade, cell.accent):
+                end += 1
+            self.put(screen, row, column + x, ''.join(value.glyph for value in line[x:end]),
+                     self.palette.graphic_style(cell.shade, cell.accent))
+            x = end
+
+    def banner(self, screen, row, column):
+        """The name in block letters, revealed one by one while the arrow leaves the screen."""
+        for index, letter in enumerate(BANNER):
+            starts = SHOT_AT + .1 + .07 * index
+            if not self.animation.staged(starts):
+                break
+            left = column + index * (LETTER_WIDTH + LETTER_GAP)
+            style = 'title' if self.animation.staged(starts + .1) else 'muted'
+            for offset, text in enumerate(block_letter(letter)):
+                self.put(screen, row + offset, left, text, style)
+            if letter == 'A':  # Its crossbar is a piece of the arrow.
+                self.put(screen, row + 1, left + 1, block_letter(letter)[1][1:-1], 'green')
+
+    def logo(self, screen, row, column, compact=False, terminal=None, size=None, caption=True, opening=False):
+        """opening lets the arrow cross the rest of the screen; caption may be 'banner' for block letters."""
         self.graphic_visible = False
         columns, rows = size or ((26, 10) if compact else (36, 16))
         if os.environ.get('CENTAUR_GRAPHICS') == '0':
@@ -217,33 +249,25 @@ class TerminalView:
             self.animation.pause()
             self.static_logo(screen, row, column, compact, size, caption)
             return
-        mesh()  # Built once, before reading the clock, so the first frames are not delayed by it.
         frame = self.animation.frame(columns, rows, time.monotonic(),
                                      reduced=os.environ.get('CENTAUR_REDUCED_MOTION') == '1',
-                                     editing=bool(terminal and terminal.draft))
+                                     editing=bool(terminal and terminal.draft),
+                                     trail=max(0, min(MAX_TRAIL, screen.getmaxyx()[1] - column - columns - 1)) if opening else 0)
         self.graphic_visible = True
         for y, line in enumerate(frame):
-            # Group adjacent cells sharing a shade to bound terminal writes.
-            x = 0
-            while x < columns:
-                cell = line[x]
-                if cell.glyph == ' ':
-                    x += 1
-                    continue
-                end = x + 1
-                while end < columns and (line[end].shade, line[end].accent) == (cell.shade, cell.accent):
-                    end += 1
-                self.put(screen, row + y, column + x,
-                         ''.join(value.glyph for value in line[x:end]),
-                         self.palette.graphic_style(cell.shade, cell.accent))
-                x = end
+            self.cells(screen, row + y, column, line)
         if not caption:
             return
-        # The name is spelled as the mark is drawn; the signature arrives once it faces front.
-        letters = round(len(WORDMARK) * self.animation.staged(.7, 1.2))
-        self.put(screen, row + rows + 1, column + (columns - len(WORDMARK)) // 2, WORDMARK[:letters])
-        if self.animation.staged(2.1):
-            self.put(screen, row + rows + 2, column + (columns - len(TAGLINE)) // 2, TAGLINE, 'muted')
+        # The shot reveals the name; the signature arrives while the bow is drawn again.
+        if caption == 'banner':
+            self.banner(screen, row + rows + 1, column + (columns - BANNER_WIDTH) // 2)
+            signature = row + rows + LETTER_ROWS + 2
+        else:
+            letters = round(len(WORDMARK) * self.animation.staged(SHOT_AT + .1, .6))
+            self.put(screen, row + rows + 1, column + (columns - len(WORDMARK)) // 2, WORDMARK[:letters])
+            signature = row + rows + 2
+        if self.animation.staged(2.0):
+            self.put(screen, signature, column + (columns - len(TAGLINE)) // 2, TAGLINE, 'muted')
 
     def static_logo(self, screen, row, column, compact=False, size=None, caption=True):
         columns, rows = size or ((26, 10) if compact else (36, 16))
@@ -254,8 +278,8 @@ class TerminalView:
             ascii_only = True
         symbol = flat_symbol(columns, rows, ascii_only)
         for index, line in enumerate(symbol):
-            self.put(screen, row + index, column, line, 'green' if index >= rows // 2 else 'text')
-        symbol_width = max(map(len, symbol))
+            self.cells(screen, row + index, column, line)
+        symbol_width = columns
         if not caption:
             return
         self.put(screen, row + len(symbol) + 1, column + max(0, (symbol_width - len(WORDMARK)) // 2), WORDMARK)

@@ -17,8 +17,9 @@ omitted:
 # Centaur CLI
 
 Interface de operação para programação com agentes. A identidade escolhida pelo usuário
-é “Convergência”: duas faixas curvas finas, prateada e verde, que se encontram em uma ponta
-comum, com uma flecha verde fina cruzando o centro e avançando além da junção. Representa julgamento humano e execução por IA na mesma direção. Mantém a assinatura
+é “Convergência”: um arco armado de duas metades, prateada em cima e verde embaixo, com uma flecha
+verde que passa entre elas e avança além do arco. Representa julgamento humano e execução por IA na
+mesma direção, e lembra o centauro arqueiro sem desenhar a figura. Mantém a assinatura
 “HUMAN INTENT. AMPLIFIED.”. A marca aparece na abertura; a conversa ocupa a superfície
 assim que o usuário começa a trabalhar.
 
@@ -30,11 +31,12 @@ assim que o usuário começa a trabalhar.
   Campos de texto têm destaque cinza discreto (#444444), texto #d0d0d0, margem lateral
   de quatro células nos modais e duas células de padding antes do prompt.
   Hierarquia por espaçamento, marcadores e peso; sem blocos de cor por mensagem.
-- Palavra CENTAUR espaçada, emblema abstrato de Convergência em relevo Braille Unicode
-  (2 × 4 pontos por célula). Faixa superior prateada e inferior verde; ambas são arcos finos
-  com espaço negativo amplo, ponta compartilhada e flecha verde horizontal ao centro. Curvas Bézier cúbicas com largura total
-  aproximada de 0,13 unidades e afilamento na junção; perspectiva, bisel e luz em CPU.
-  O fallback em blocos/ASCII deriva da mesma geometria. Não usa imagens nem fontes externas.
+- Palavra CENTAUR espaçada, emblema de Convergência em Braille Unicode (2 × 4 pontos por célula).
+  Metade superior prateada e inferior verde, simétricas, mais largas na empunhadura e afiladas nas
+  pontas; corda de um ponto, atenuada, na cor de cada metade; flecha verde com vão livre dos dois lados.
+  Três intensidades (atenuada, normal, negrito) dão volume: a borda externa é a mais clara.
+  Na abertura com espaço, o nome aparece em letras de bloco de 5 × 3 células, com a barra do “A” em verde.
+  O fallback em blocos/ASCII deriva dos mesmos pontos. Não usa imagens nem fontes externas.
 - Cor de texto padrão para conteúdo; verde ANSI para comandos, autores e ações concluídas;
   ciano ANSI para informação (código, links, ações em andamento, rótulos de seção); texto
   atenuado para caminhos, detalhes de ações, atalhos e separadores; amarelo ANSI para
@@ -128,8 +130,8 @@ assinatura, sem nenhum controle visível; qualquer tecla a pula, Ctrl+Q cancela,
 0,8 s após a pose final. Movimento reduzido, fallback estático ou falta de espaço vão direto
 às escolhas. Depois dela, a partir de 104 × 24, a marca fica em repouso à direita dos controles
 (20 × 8 células, ou 26 × 10 com 30 linhas), sem legenda; o chat também começa com ela em repouso.
-O laço da abertura desconta o tempo de desenho para manter 30 quadros por segundo, e a malha é
-calculada antes do primeiro quadro. Faces voltadas para trás são descartadas antes da projeção.
+O laço da abertura desconta o tempo de desenho para manter 30 quadros por segundo. O nome em letras de
+bloco exige 51 colunas e oito linhas além da marca; sem isso, usa a palavra espaçada.
 
 Na escolha de modelo, cada opção traz ao lado um resumo atenuado (nome com versão, modelo
 servido, janela de contexto e preço por 1M de tokens) e o item em foco abre um painel de até
@@ -139,20 +141,22 @@ O cabeçalho do chat acrescenta `→ modelo servido` quando o provedor informa u
 do alias ou roteador escolhido, e o modelo tem prioridade de largura sobre o caminho da pasta. Autenticação acontece depois da revisão,
 fora de curses para manter entrada de chave oculta; o chat e sua animação começam em seguida.
 
-`graphics.Renderer` é o dono da geometria, projeção, profundidade e luminosidade;
-`WelcomeAnimation` é o dono do relógio de tempo visível. A abertura faz uma volta completa de 360° em 4,8 s,
-com easing quintic, fade de entrada e pose frontal estável ao terminar. No primeiro 1,1 s, com o giro
-ainda lento, a marca é traçada das caudas até a ponta comum, com um ponto de luz na frente do traço;
-nos 20% finais um brilho diagonal atravessa o relevo, alterando só a luminosidade, nunca a forma.
-O nome é soletrado entre 0,7 s e 1,9 s, a assinatura chega aos 2,1 s e as linhas de boas-vindas
-entram uma a uma a cada 90 ms. Fora do movimento (pose final, digitação, movimento reduzido,
-fallback estático) todos esses elementos aparecem de imediato. Cadência alvo: 30 FPS
-(33,33 ms, descontando o tempo de desenho). A cobertura contínua mantém a forma visível de lado. A malha é calculada uma vez; o último quadro é
-reutilizado quando estático. Palco limitado a 36 × 16 células, ou 26 × 10 no modo compacto.
+`graphics.Renderer` é o dono da geometria e da luminosidade; `graphics.pose_at` define a pose em cada
+instante e `WelcomeAnimation` é o dono do relógio de tempo visível. A abertura dura 2,8 s: o arco é traçado
+da empunhadura às pontas (0–0,5 s), a corda recua e a flecha se forma (0,4–1,05 s), segura a tensão,
+dispara em 1,2 s, rearma a partir de 1,7 s e recebe um brilho diagonal em 2,3 s, que altera só a
+luminosidade, nunca a forma. Na abertura em tela cheia a flecha cruza até a borda direita e deixa um
+rastro que se desfaz; nas boas-vindas do chat ela fica recortada ao espaço da marca, sem passar sobre
+os textos. O nome surge letra a letra a partir de 1,3 s, com o disparo, e a assinatura aos 2 s; as linhas
+de boas-vindas entram uma a uma a cada 90 ms. Fora do movimento (pose final, digitação, movimento
+reduzido, fallback estático) todos esses elementos aparecem de imediato. Cadência alvo: 30 FPS
+(33,33 ms, descontando o tempo de desenho). Só os pontos ao redor do traço são calculados; o último
+quadro é reutilizado quando estático. Marca limitada a 36 × 16 células, ou 26 × 10 no modo compacto,
+mais até 240 colunas de trajeto da flecha.
 
-A animação pausa quando outra superfície a oculta; digitar encerra o giro na pose frontal.
+A animação pausa quando outra superfície a oculta; digitar encerra o movimento na pose final.
 F5 repete somente na abertura sem rascunho, trabalho ou modal; novos chats não reiniciam
-o giro automaticamente. Movimento não altera foco, seleção, rascunho ou layout.
+a animação automaticamente. Movimento não altera foco, seleção, rascunho ou layout.
 `CENTAUR_REDUCED_MOTION=1` apresenta a pose final imediatamente e troca o spinner por
 um marcador fixo. `CENTAUR_GRAPHICS=0` seleciona o emblema estático em blocos/ASCII, também útil
 para fontes sem Braille. Codificação sem Braille usa fallback estático automaticamente.
@@ -179,7 +183,7 @@ a fonte e os valores de cor ficam sob controle do terminal do usuário.
 
 | Regra anterior | Evolução autorizada | Execução |
 | --- | --- | --- |
-| A marca aparece só na abertura | Convergência em relevo, arcos finos, traço, giro, brilho e pose final; também ao lado da seleção inicial | `graphics.Renderer`, `TerminalView.logo`, `startup.StartupWizard` |
+| A marca aparece só na abertura | Convergência como arco armado: traço, puxada, disparo, rearme, brilho e pose final; também ao lado da seleção inicial | `graphics.Renderer`, `TerminalView.logo`, `startup.StartupWizard` |
 | Cabeçalho mostra pasta/modelo | Acrescenta nome do chat, effort e estado | `TerminalView.draw` |
 | Esquerda abre histórico | Shift+← abre; esquerda edita | `Terminal.handle` |
 | Créditos no rodapé | Compartilha linha com contexto, sem sobreposição | `TerminalView.draw` |
