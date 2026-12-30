@@ -13,19 +13,17 @@ confere o checksum e instala com uv ou pipx. O pacote não é publicado no PyPI.
 
 1. Altere `__version__` em `centaur_cli/__init__.py` e registre a entrega em `CHANGELOG.md`.
 2. Atualize exemplos de instalação com a nova versão.
-3. Execute os testes e a validação local abaixo.
-4. Abra um pull request para `main`. Depois dos testes, faça o merge.
+3. Abra um pull request para `main` e faça o merge.
+4. Na `main` atualizada, execute `scripts/release.sh`. Requer Python com venv e o `gh` autenticado.
 
-O workflow testa Python 3.10 e 3.13 no Linux e 3.13 no macOS; gera wheel e sdist;
-valida o README e todos os recursos; instala o wheel em um ambiente limpo; publica uma
-release com tag `cli-v<versão>`, pacotes e SHA256SUMS.
-A tag de uma versão publicada não pode apontar para outro commit. Para alterar um pacote
-já publicado, gere uma nova versão. Não sobrescreva releases.
+O script executa os testes; gera wheel e sdist a partir do commit; valida o README e todos os
+recursos; instala o wheel em um ambiente limpo; e publica a release com tag `cli-v<versão>`,
+pacotes e `SHA256SUMS`. Ele recusa alterações sem commit, commit diferente da `origin/main` e
+versão já publicada. `scripts/release.sh --dry-run` faz tudo menos publicar.
+Para alterar um pacote já publicado, gere uma nova versão. Não sobrescreva releases.
 
-Os testes de deploy estático rodam apenas no Linux, por exigirem utilitários GNU e flock.
-
-Pull requests executam testes e build, sem publicar. O push da versão na `main`, incluindo
-um merge, inicia a publicação automaticamente. O workflow também aceita `workflow_dispatch`.
+Não há workflow no GitHub: os testes rodam só na máquina de quem publica. Os de deploy estático
+rodam apenas no Linux, por exigirem utilitários GNU e flock.
 
 ## Validação local
 

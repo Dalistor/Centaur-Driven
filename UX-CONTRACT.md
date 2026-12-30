@@ -279,7 +279,7 @@ provedor. Limites: oito itens/mensagem, texto 512 KiB, arquivo 8 MiB, imagem 25 
 anexos ativos 64 MiB; transporte nativo admite até 32 imagens no contexto, incluindo
 os até três quadros recentes da sessão computer use.
 
-Verificação: test_attachments.py e test_terminal_pty.py; CI com desktop descartável,
+Verificação: test_attachments.py e test_terminal_pty.py; desktop descartável,
 sem credenciais reais ou inferências pagas. Instalação base continua sem dependências.
 
 ## Composer e sessões — 0.9.0
@@ -306,7 +306,7 @@ pendentes adiam a remoção. Runtime usa registros privados separados dos chats,
 heartbeat de 20s com validade de 120s. Histórico legado preserva updated como criação.
 
 Verificação: test_attachment_composer.py, test_sessions.py e PTY real em cores, NO_COLOR,
-movimento reduzido e resize 40×12; clipboard/captura reais em desktop Xvfb no CI.
+movimento reduzido e resize 40×12; clipboard/captura reais em desktop Xvfb.
 
 ## Prazos e diagnósticos — 0.9.1
 

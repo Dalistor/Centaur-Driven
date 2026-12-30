@@ -48,7 +48,7 @@ O script baixa o wheel da release mais recente, confere o `SHA256SUMS` e instala
 isolado, sem sudo. `CENTAUR_VERSION=1.15.0` fixa a versão, `CENTAUR_EXTRAS=attachments,computer`
 inclui os extras e `CENTAUR_INSTALLER=pipx` escolhe o instalador. Executar de novo atualiza.
 
-A versão desta entrega é `1.15.0`. O workflow publica wheel, código-fonte e checksums na
+A versão desta entrega é `1.15.0`. O `scripts/release.sh` publica wheel, código-fonte e checksums na
 [release `cli-v1.15.0`](https://github.com/Dalistor/Centaur-Driven/releases/tag/cli-v1.15.0).
 Para instalar o wheel manualmente com pipx:
 
