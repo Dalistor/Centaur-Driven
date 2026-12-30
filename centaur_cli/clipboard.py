@@ -1,4 +1,4 @@
-"""Read-only, user-invoked clipboard access with bounded native commands."""
+"""Clipboard access with bounded native commands: user-invoked reads and explicit text copies."""
 
 import io
 import os
@@ -82,6 +82,43 @@ def read_command(arguments, limit, *, cancellation=None):
             if process.poll() is None:
                 process.kill()
             process.wait()
+
+
+def write_commands():
+    """Gravadores que servem a este ambiente, em ordem de preferência: (argumentos, codificação)."""
+    if sys.platform == 'darwin':
+        return [(['pbcopy'], 'utf-8')]
+    commands = []
+    if os.environ.get('WSL_DISTRO_NAME'):
+        commands.append((['clip.exe'], 'utf-16'))  # Com BOM: sem ele o Windows lê os acentos na página de código local.
+    if os.environ.get('WAYLAND_DISPLAY'):
+        commands.append((['wl-copy', '--type', 'text/plain;charset=utf-8'], 'utf-8'))
+    if os.environ.get('DISPLAY'):
+        commands += [(['xclip', '-selection', 'clipboard', '-in'], 'utf-8'), (['xsel', '--clipboard', '--input'], 'utf-8')]
+    return commands
+
+
+def copy_text(text):
+    """Substitui o clipboard pelo texto, exatamente como recebido."""
+    if not isinstance(text, str) or not text:
+        raise ValueError('Informe o texto a copiar.')
+    if '\x00' in text or len(text.encode('utf-8')) > MAX_TEXT:
+        raise ValueError(f'O clipboard aceita texto sem bytes nulos, até {MAX_TEXT // 1024} KiB.')
+    for arguments, encoding in write_commands():
+        executable = shutil.which(arguments[0])
+        if not executable:
+            continue
+        try:
+            # xclip e wl-copy continuam em segundo plano servindo o conteúdo: sem pipes de saída herdados,
+            # que prenderiam a chamada, e fora do grupo do terminal, para o Ctrl+C não apagar o que foi copiado.
+            done = subprocess.run([executable, *arguments[1:]], input=text.encode(encoding), stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.DEVNULL, timeout=4, start_new_session=True)
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        if done.returncode == 0:
+            return
+    raise ValueError('Clipboard indisponível: instale wl-clipboard no Wayland ou xclip no X11. '
+                     'No SSH não há clipboard da sua máquina; grave o conteúdo em um arquivo.')
 
 
 def mac_file_urls(cancellation=None):

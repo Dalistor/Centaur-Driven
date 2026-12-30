@@ -259,7 +259,8 @@ def turn_limits():
             return default
         return value if value > 0 else default
     return read('CENTAUR_TURN_STEPS', TURN_STEPS, int), read('CENTAUR_TURN_COST', 0, float)
-SOFT_COMPACT_SECONDS = 120
+# Enough for the live-session summary and, if it fails, two attempts of the regular one.
+SOFT_COMPACT_SECONDS = 360
 REREAD_NOTE = ('[Conteúdo idêntico ao da leitura anterior com os mesmos argumentos, ainda presente nesta conversa; '
                'nada mudou desde então. Use aquele resultado em vez de reler.]')
 
@@ -374,7 +375,8 @@ def run_turn(chat, client, tools, store, emit, instructions='', progress=None):
                 state, before, after = compact_chat(chat, client, getattr(tools, 'cancel_event', None), progress=progress,
                     checkpoint=lambda pending: save_compaction_progress(chat, store, pending, getattr(tools, 'cancel_event', None)),
                     target_tokens=max(0, limit * .6 - overhead) if limit else None,
-                    time_budget=SOFT_COMPACT_SECONDS if optional else None)
+                    time_budget=SOFT_COMPACT_SECONDS if optional else None,
+                    prepare=lambda view: provider_messages(tools.root, chat['id'], client, chat['model'], view))
                 check_cancelled()
                 save_compaction(chat, store, state, getattr(tools, 'cancel_event', None))
                 chat.pop('compaction_retry_at', None)

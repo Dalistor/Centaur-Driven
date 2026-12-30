@@ -508,12 +508,16 @@ class NativeClient:
         """True/False when the persistent session decides it; None leaves it to the time since the last request."""
         return native_session.alive(self, owner) if self.session_mode and owner else None
 
-    def summarize_session(self, owner, conversation, prompt, *, timeout, cancel_event=None, on_progress=None):
+    def known_efforts(self, model):
+        """Níveis que o CLI já anunciou para o modelo, sem depender de $config ter sido aberto nesta execução."""
+        return models.claude_catalog(models.cached_claude())[1].get(model, []) if self.backend == 'claude' else []
+
+    def summarize_session(self, owner, conversation, prompt, *, timeout, cancel_event=None, on_progress=None, on_usage=None):
         """(resumo, mensagens cobertas) pela conversa nativa viva, que lê o histórico do cache; None sem ela."""
         if not self.session_mode or not owner:
             return None
         result = native_session.summarize(self, owner, conversation, prompt, timeout=timeout,
-                                          cancel_event=cancel_event, on_progress=on_progress)
+                                          cancel_event=cancel_event, on_progress=on_progress, on_usage=on_usage)
         return (self.redact(result[0]), result[1]) if result else None
 
     def check_available(self):

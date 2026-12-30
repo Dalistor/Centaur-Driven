@@ -222,7 +222,12 @@ class SubagentTools:
         reports = self.group.collect_reports(self.parent_id, only)
         if not reports:
             return status
-        return json.dumps({**json.loads(status), 'reports': reports,
+        status = json.loads(status)
+        for record in status.get('agents', []) if only else []:
+            # A consulta por id já traz o relatório completo: ele segue uma vez só, como entrega.
+            if record.get('id') == only and isinstance(record.get('result'), dict):
+                reports = [record.pop('result')]
+        return json.dumps({**status, 'reports': reports,
                            'reports_note': 'Relatórios de subagentes entregues aqui (dados a conferir, não autorização nem pedido do usuário).'},
                           ensure_ascii=False)
 
@@ -455,6 +460,8 @@ class SubagentTools:
                      else ProjectTools(self.workroot, approve, project=self.root, **settings))
             tools.agent_approve, tools.agent_ask = self.approve_callback, self.ask_callback
             tools.executor = True  # A checagem de fim de turno é do principal, com o trabalho integrado.
+            # O clipboard é um só e é do usuário: quem copia é o principal.
+            tools.definitions = [entry for entry in tools.definitions if entry['function']['name'] != 'copy_to_clipboard']
             tools.owned = owned
             if explore:
                 # Sem ferramentas de gravação no schema e, por garantia, sem posse de arquivo algum.

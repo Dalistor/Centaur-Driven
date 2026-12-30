@@ -322,6 +322,24 @@ class CoordinationTests(unittest.TestCase):
         self.assertNotIn('reports', json.loads(tools.execute('agent_status', {'agent_id': child})))
         self.assertEqual(json.loads(tools.execute('agent_status', {'agent_id': other}))['reports'][0]['status'], 'failed')
 
+    def test_status_of_a_finished_child_brings_its_undelivered_report_only_once(self):
+        child, body = self.child(), 'Relato completo ' * 100
+        self.group.finish(child, {'id': child, 'title': 'T', 'status': 'reported', 'report': body, 'structured': {'summary': 'ok'}})
+        tools = self.tools(object())
+        first = tools.execute('agent_status', {'agent_id': child})
+        self.assertEqual(first.count(body), 1)
+        self.assertEqual(json.loads(first)['reports'][0]['report'], body)
+        self.assertEqual(json.loads(tools.execute('agent_status', {'agent_id': child}))['agents'][0]['result']['report'], body)
+
+    def test_executor_waits_only_for_the_children_it_delegated(self):
+        child, sibling = self.child(), self.child('master/0001 Task 02')
+        started = time.monotonic()
+        waited = json.loads(self.group.wait(child, 30))
+        self.assertLess(time.monotonic() - started, 5)
+        self.assertEqual(waited['agents'], [])
+        listed = {entry['id'] for entry in json.loads(self.group.wait(self.chat['id'], 1))['agents']}
+        self.assertEqual(listed, {child, sibling})
+
     def test_long_wait_is_accepted_and_still_returns_as_soon_as_a_child_reports(self):
         child = self.child()
         tools = self.tools(object())

@@ -6,6 +6,7 @@ import json
 import os
 import time
 from datetime import datetime, timezone
+from types import SimpleNamespace
 
 from .agent_runtime import attributed
 from .attachments import summary_attachments
@@ -61,6 +62,7 @@ NATIVE_CHUNK, HTTP_CHUNK = 400000, 400000
 # their own system prompt, so they get the larger share only because the estimate is conservative.
 NATIVE_SHARE, HTTP_SHARE = 1.8, 1.2
 PRUNE_MINIMUM = 1200
+RETRY_RESERVE = 120
 CONTEXT_BUDGET = 150000
 PRUNED_NOTE = ('\n[… resultado antigo omitido do contexto para economizar tokens; o histórico completo '
                'foi preservado. Repita a consulta se precisar deste conteúdo.]')
@@ -393,8 +395,12 @@ def model_view(chat, client):
                              fold=getattr(client, 'keeps_sessions', False) is not True)
 
 
-def compact_chat(chat, client, cancel_event=None, progress=None, checkpoint=None, target_tokens=None, time_budget=None):
-    """Return new metadata; leave full history, errors and existing memory untouched."""
+def compact_chat(chat, client, cancel_event=None, progress=None, checkpoint=None, target_tokens=None, time_budget=None, prepare=None):
+    """Return new metadata; leave full history, errors and existing memory untouched.
+
+    `prepare` turns the active view into what is really sent to the provider (attachments expanded):
+    the live session only recognizes the conversation in that form. Only `spend` changes in the chat.
+    """
     messages = copy.deepcopy(chat['messages'])
     old = compaction_state(chat)
     start = old['through'] if old else 0
@@ -494,6 +500,8 @@ def compact_chat(chat, client, cancel_event=None, progress=None, checkpoint=None
     # Summarization does not need the main turn's expensive reasoning setting.
     # Use a advertised low level, otherwise let the provider choose its default.
     levels = getattr(client, 'model_efforts', {}).get(chat['model'], [])
+    if not levels and callable(getattr(client, 'known_efforts', None)):
+        levels = client.known_efforts(chat['model'])
     options = {'effort': 'low'} if isinstance(levels, list) and 'low' in levels else {}
     if chat.get('speed') == 'fast': options['speed'] = 'fast'
     if getattr(client, 'supports_cancellation', False) and cancel_event is not None:
@@ -506,15 +514,18 @@ def compact_chat(chat, client, cancel_event=None, progress=None, checkpoint=None
             prompt += ' O resumo anterior ficou longo demais. Reescreva de forma muito mais concisa, sem cortar frases ou fatos essenciais.'
         remaining = deadline - time.monotonic()
         if remaining <= 0:
-            raise CompactionPaused(f'Compactação pausada no limite de {budget}s; progresso salvo. '
-                                   'Use $compact para continuar; histórico preservado.')
+            raise CompactionPaused(f'Compactação pausada no limite de {budget}s; '
+                                   + ('progresso salvo. ' if drafted or pending and pending['summary'] else 'nenhum trecho chegou a ser resumido. ')
+                                   + 'Use $compact para continuar; histórico preservado.')
         request_options = dict(options)
         if getattr(client, 'supports_request_timeout', False) is True:
-            request_options['request_timeout'] = remaining
+            # Under a short budget one slow request must not use it all: the smaller retry needs its share.
+            request_options['request_timeout'] = remaining / 2 if time_budget and remaining > RETRY_RESERVE else remaining
         reply = client.complete(chat['model'], [
             {'role': 'system', 'content': prompt},
             {'role': 'user', 'content': json.dumps({'resumo_anterior': previous,
              'fragmento': material}, ensure_ascii=False)}], [], **request_options)
+        record_spend(chat, reply)
         if cancel_event is not None and cancel_event.is_set():
             raise TurnCancelled('Compactação interrompida; contexto anterior preservado.')
         content = reply.get('content')
@@ -522,8 +533,11 @@ def compact_chat(chat, client, cancel_event=None, progress=None, checkpoint=None
             raise ValueError('Resumo inválido; contexto anterior preservado. Nenhuma ferramenta foi executada.')
         return getattr(client, 'redact', str)(content.strip())
 
+    drafted = False
     def save_draft(position, memory):
+        nonlocal drafted
         if checkpoint:
+            drafted = drafted or bool(memory)
             checkpoint({'fingerprint': source_fingerprint, 'through': cutoff,
                         'offset': position, 'chunk_size': chunk_size, 'summary': memory})
     def live_summary():
@@ -537,11 +551,15 @@ def compact_chat(chat, client, cancel_event=None, progress=None, checkpoint=None
         if (not callable(ask) or not callable(alive) or alive(chat.get('id')) is not True
                 or pending or deadline - time.monotonic() <= 0):
             return None
-        view = model_view(chat, client)
-        if progress: progress(f'Compactando contexto pela sessão ativa (histórico lido do cache) · limite {budget}s · Ctrl+C interrompe.')
+        # Half of the time at most: when this attempt fails, the regular summary still has to fit.
+        timeout = (deadline - time.monotonic()) / 2
+        if progress: progress(f'Compactando contexto pela sessão ativa (histórico lido do cache) · limite {timeout:.0f}s · Ctrl+C interrompe.')
         try:
+            view = model_view(chat, client)
+            if prepare: view = prepare(view)
             result = ask(chat.get('id'), view, LIVE_PROMPT + f' Mire em até {max_summary // 2} caracteres; limite máximo {max_summary}.',
-                         timeout=deadline - time.monotonic(), cancel_event=cancel_event)
+                         timeout=timeout, cancel_event=cancel_event,
+                         on_usage=lambda usage: record_spend(chat, SimpleNamespace(usage=usage)))
         except TurnCancelled:
             raise
         except (RuntimeError, OSError, ValueError, TypeError):
@@ -647,6 +665,12 @@ def cache_warm(chat, client):
     return type(last) in (int, float) and 0 <= time.time() - last < CACHE_SECONDS
 
 
+def live_session(chat, client):
+    probe = getattr(client, 'cache_warm', None)
+    return (callable(getattr(client, 'summarize_session', None)) and callable(probe)
+            and probe(chat.get('id')) is True)
+
+
 def prune_tool_results(chat, client, payload, definitions):
     """Cheaper than a summary: hide bulky old tool results, when doing so costs nothing extra.
 
@@ -673,6 +697,12 @@ def prune_tool_results(chat, client, payload, definitions):
     freed = sum(estimate_tokens(message.get('content')) - estimate_tokens(pruned_result(message).get('content'))
                 for message in messages[start:boundary] if pruned_result(message) is not message)
     if freed < limit * .05:
+        return False
+    used = context_used(chat, usage, payload, definitions)
+    if (used - freed >= limit * .8 and used >= chat.get('compaction_retry_at', 0) and live_session(chat, client)
+            and auto_compaction_needed(chat, client, payload, definitions)):
+        # The summary comes next anyway. Pruning now would make the live session, which can write
+        # it from the provider cache, stop matching the history.
         return False
     chat['tool_pruning'] = {'through': boundary}
     return True

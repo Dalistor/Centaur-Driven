@@ -45,15 +45,15 @@ centaur /caminho/do/projeto
 ```
 
 O script baixa o wheel da release mais recente, confere o `SHA256SUMS` e instala em um ambiente
-isolado, sem sudo. `CENTAUR_VERSION=1.14.2` fixa a versão, `CENTAUR_EXTRAS=attachments,computer`
+isolado, sem sudo. `CENTAUR_VERSION=1.15.0` fixa a versão, `CENTAUR_EXTRAS=attachments,computer`
 inclui os extras e `CENTAUR_INSTALLER=pipx` escolhe o instalador. Executar de novo atualiza.
 
-A versão desta entrega é `1.14.2`. O workflow publica wheel, código-fonte e checksums na
-[release `cli-v1.14.2`](https://github.com/Dalistor/Centaur-Driven/releases/tag/cli-v1.14.2).
+A versão desta entrega é `1.15.0`. O `scripts/release.sh` publica wheel, código-fonte e checksums na
+[release `cli-v1.15.0`](https://github.com/Dalistor/Centaur-Driven/releases/tag/cli-v1.15.0).
 Para instalar o wheel manualmente com pipx:
 
 ```bash
-pipx install https://github.com/Dalistor/Centaur-Driven/releases/download/cli-v1.14.2/centaur_cli-1.14.2-py3-none-any.whl
+pipx install https://github.com/Dalistor/Centaur-Driven/releases/download/cli-v1.15.0/centaur_cli-1.15.0-py3-none-any.whl
 centaur --version
 centaur /caminho/do/projeto
 ```
@@ -571,7 +571,8 @@ Em conversas curtas, o comando informa que não há mensagens antigas elegíveis
 Digite `$compact` e pressione **Enter uma vez** para iniciar. Tab somente completa o
 comando. Durante a execução, o rodapé mostra o fragmento atual/total e eventuais revisões.
 O contexto antigo é resumido em uma passada sempre que cabe na janela conhecida (teto de 400 mil caracteres por requisição, em qualquer backend); resultados de ferramenta já ocultos pela poda entram no resumo como estavam visíveis, não por inteiro.
-Cada resumo pode usar o orçamento restante da compactação, limitado pelo timeout
+Com a sessão do Claude ativa, inclusive em conversas com imagens, ela mesma escreve o resumo lendo o histórico do cache, em até metade do
+orçamento; se não conseguir, vale o resumo por requisição. Este pode usar o orçamento restante da compactação, limitado pelo timeout
 configurado no backend. Não há mais o teto de 90 segundos por fragmento. Se a chamada
 exceder seu prazo, o fragmento é reduzido pela metade e o progresso é preservado. O resumo usa effort `low` quando o catálogo
 anuncia esse nível, ou o padrão do provedor; o effort escolhido para o chat não muda.
@@ -606,8 +607,10 @@ janela conhecida**. O rodapé informa a atividade e a redução. Não apaga prom
 não repete ações e mantém lotes recentes completos. Uma falha interrompe a próxima chamada
 e conserva a memória para `$compact` e `/retry`; não entra em tentativas infinitas.
 Com janela desconhecida, use `$compact` ou informe `CENTAUR_CONTEXT_WINDOW` corretamente.
+Quando o contexto ainda cabe com folga na janela real do modelo, a compactação automática tem até 6 minutos, e cada
+requisição usa no máximo metade do tempo restante, para sobrar prazo a uma nova tentativa; se falhar, é adiada e o turno segue.
 `CENTAUR_AUTOCOMPACT=0 centaur .` desativa somente a compactação automática. Resumos usam
-o backend/modelo da conversa e consomem sua cota; compactação não recupera créditos gastos.
+o backend/modelo da conversa e consomem sua cota, e entram no gasto de `/credits`, assim como a checagem do `/goal`; compactação não recupera créditos gastos.
 
 O autocompact procura reduzir o uso estimado a **60% da janela**, incluindo prompt,
 ferramentas e observações. Assim que recupera espaço suficiente, continua o pedido;
@@ -824,7 +827,7 @@ funcionam nas tasks delegadas e não dependem do modo de permissões.
 Instale a release com o extra visual, ou atualize a instalação por Git:
 
 ```bash
-pipx install --force 'centaur-cli[attachments] @ git+https://github.com/Dalistor/Centaur-Driven.git@cli-v1.14.2'
+pipx install --force 'centaur-cli[attachments] @ git+https://github.com/Dalistor/Centaur-Driven.git@cli-v1.15.0'
 # Se o Centaur já estiver atualizado e só faltarem as dependências:
 pipx inject centaur-cli Pillow mss jeepney
 ```
@@ -853,6 +856,9 @@ chega como um espaço comum e não pode ser distinguido.
 O Centaur solicita o protocolo Kitty com texto associado para preservar maiúsculas,
 acentos e composição Unicode ao reconhecer Shift+Espaço. O protocolo é suspenso
 durante o cadastro de chaves com entrada oculta e restaurado ao voltar ao chat.
+
+Para o caminho inverso, peça à IA para copiar um trecho: ela usa `copy_to_clipboard`, que põe o texto exato no
+clipboard, sem as bordas e quebras de linha da tela. No modo `ask` há confirmação com prévia; subagentes não copiam.
 
 No Linux, instale `xclip` para X11 ou `wl-clipboard` para Wayland. No macOS, imagens usam
 Pillow e texto usa `pbpaste`. Em SSH, o clipboard é da máquina que executa o Centaur;
@@ -1442,7 +1448,7 @@ uma chamada ao provedor. Subagentes existentes continuam trabalhando.
 `delegate_task` inicia em segundo plano; `started` não significa sucesso. `agent_status`
 consulta a árvore, fase, tempo sem saída e comentários/ações públicos. `send_agent_message`
 envia orientação ao principal ou executor em execução, entregue entre etapas. `wait_agents`
-aguarda atualizações por até 300s sem inferência (padrão 120s) e retorna antes quando um executor conclui ou chega mensagem. Em revisões, `delegate_task` aceita `diff` (`base` e `paths`) e o harness anexa o diff do Git à task. Com `mode: explore`, o executor é somente leitura, tem prompt curto e não carrega `AGENTS.md`: use-o para investigar, localizar código e revisar. Relatórios voltam ao pai imediato e ao
+aguarda atualizações por até 300s sem inferência (padrão 120s) e retorna antes quando um executor conclui ou chega mensagem; o principal espera a árvore toda, e um executor, só os que ele delegou. Em revisões, `delegate_task` aceita `diff` (`base` e `paths`) e o harness anexa o diff do Git à task. Com `mode: explore`, o executor é somente leitura, tem prompt curto e não carrega `AGENTS.md`: use-o para investigar, localizar código e revisar. Relatórios voltam ao pai imediato e ao
 principal; a sessão principal retoma para conferi-los, mesmo com outro chat aberto.
 Executores podem delegar, mas compartilham seis vagas simultâneas por principal, incluindo
 filhos e netos. Uma conclusão libera vaga; cancelar o principal cancela toda a árvore.

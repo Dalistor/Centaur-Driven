@@ -79,6 +79,7 @@ def describe_activity(call, result=None):
         args = {}
     labels = {
         'read_file': ('Lendo', 'Leu', 'path'), 'view_image': ('Vendo imagem', 'Viu imagem', 'path'),
+        'copy_to_clipboard': ('Copiando', 'Copiou', 'text'),
         'read_skill': ('Consultando skill', 'Consultou skill', 'path'),
         'list_files': ('Listando', 'Listou', 'path'), 'write_file': ('Gravando', 'Gravou', 'path'),
         'run_command': ('Executando', 'Executou', 'command'),

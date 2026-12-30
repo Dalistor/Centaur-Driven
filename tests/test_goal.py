@@ -13,6 +13,7 @@ from centaur_cli.agent_runtime import AgentGroup, report_text
 from centaur_cli.appearance import TerminalView
 from centaur_cli.history import ChatStore
 from centaur_cli.interaction import TurnCancelled
+from centaur_cli.openrouter import ModelReply
 from centaur_cli.subagents import SubagentTools
 from centaur_cli.terminal import Terminal
 from centaur_cli.tools import ProjectTools
@@ -52,6 +53,13 @@ class GoalLoopTests(unittest.TestCase):
         evaluation = client.complete.call_args_list[1]
         self.assertEqual(evaluation.args[2], [])
         self.assertIn('os testes passam', evaluation.args[1][1]['content'])
+
+    def test_goal_check_counts_in_the_spend_of_the_chat(self):
+        goal.start(self.chat, 'os testes passam')
+        client = self.client(ModelReply({'role': 'assistant', 'content': '{"status": "met", "reason": "ok"}'}, 'main',
+                                        {'prompt_tokens': 70, 'completion_tokens': 5}))
+        goal.check(self.chat, client)
+        self.assertEqual((self.chat['spend']['requests'], self.chat['spend']['input']), (1, 70))
 
     def test_blocked_waits_for_the_user_and_the_turn_limit_pauses(self):
         goal.start(self.chat, 'deploy feito')

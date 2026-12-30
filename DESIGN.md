@@ -251,7 +251,7 @@ pendentes adiam a remoção. Runtime usa registros privados separados dos chats,
 heartbeat de 20s com validade de 120s. Histórico legado preserva updated como criação.
 
 Verificação: test_attachment_composer.py, test_sessions.py e PTY real em cores, NO_COLOR,
-movimento reduzido e resize 40×12; clipboard/captura reais em desktop Xvfb no CI.
+movimento reduzido e resize 40×12; clipboard/captura reais em desktop Xvfb.
 
 ## Prazos e diagnósticos — 0.9.1
 

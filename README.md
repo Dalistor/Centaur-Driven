@@ -149,7 +149,7 @@ curl -fsSL https://raw.githubusercontent.com/Dalistor/Centaur-Driven/main/instal
 | `CENTAUR_EXTRAS=attachments,computer` | O mesmo, mais o controle do computador pela IA |
 | `CENTAUR_COMPANIONS=none` | Não instalar Graphify e ai-memory |
 | `CENTAUR_INSTALLER=pipx` | Usar pipx mesmo com o uv instalado |
-| `CENTAUR_VERSION=1.14.2` | Instalar uma versão específica |
+| `CENTAUR_VERSION=1.15.0` | Instalar uma versão específica |
 
 ## Conectar a IA
 
@@ -275,6 +275,7 @@ As conversas são apagadas **64 horas depois de criadas**. Guarde fora delas o q
 | Ctrl+O | Mostra ou oculta os detalhes das ações |
 | Shift+← e depois Tab | Mostra conversas e subagentes |
 | Ctrl+V · Ctrl+S | Cola imagem ou arquivo · captura a tela |
+| Peça "copie isso" | A IA coloca o texto no clipboard, pronto para colar |
 | Ctrl+Q | Sai |
 
 ## Permissões

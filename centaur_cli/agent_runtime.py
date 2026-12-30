@@ -27,7 +27,7 @@ AGENT_TOOLS = [
                {'agent_id': {'type': 'string', 'description': 'ID completo; vazio consulta todos'}}),
     definition('send_agent_message', 'Enviar orientação a um agente em execução desta árvore. Entrega após a etapa atual, sem cancelar tarefas nem ampliar permissões.',
                {'agent_id': {'type': 'string'}, 'message': {'type': 'string', 'maxLength': 4000}}, ('agent_id', 'message')),
-    definition('wait_agents', 'Aguardar atualização sem chamada ao modelo. A espera termina sozinha quando um executor conclui ou chega mensagem; '
+    definition('wait_agents', 'Aguardar os executores que você delegou, sem chamada ao modelo. A espera termina sozinha quando um executor conclui ou chega mensagem; '
                'não cancela executores. Cada retorno custa uma chamada ao modelo com o contexto inteiro: com executores em andamento, '
                'prefira esperas longas (120 a 300 s) em vez de consultas curtas repetidas.',
                {'wait_seconds': {'type': 'integer', 'minimum': 1, 'maximum': MAX_WAIT, 'default': DEFAULT_WAIT}}),
@@ -339,14 +339,20 @@ class AgentGroup:
             self.changed.notify_all()
         self.notify()
 
-    def status(self, agent_id=''):
+    def watched(self, agent_id):
+        """Quem este agente espera: o principal, a árvore toda; um executor, só os que ele delegou."""
+        with self.lock:
+            return [entry for identifier, entry in self.entries.items() if identifier != agent_id
+                    and (agent_id == self.principal_id or entry['chat'].get('parent_id') == agent_id)]
+
+    def status(self, agent_id='', *, viewer=None):
         with self.lock:
             if agent_id and agent_id not in self.entries:
                 raise ValueError('Agente não pertence a esta árvore.')
             if agent_id:
                 entries = [self.entries[agent_id]]
             else:
-                all_entries = list(self.entries.values())
+                all_entries = list(self.entries.values()) if viewer is None else self.watched(viewer)
                 entries = [entry for entry in all_entries if entry['active']]
                 entries += [entry for entry in all_entries if not entry['active']][-6:]
             records = []
@@ -398,9 +404,9 @@ class AgentGroup:
             raise ValueError(f'wait_seconds deve ser de 1 a {MAX_WAIT}.')
         deadline = time.monotonic() + seconds
         with self.changed:
-            while any(identifier != agent_id and entry['active'] for identifier, entry in self.entries.items()) and not self.receive(agent_id) and not self.scope(agent_id).is_set():
+            while any(entry['active'] for entry in self.watched(agent_id)) and not self.receive(agent_id) and not self.scope(agent_id).is_set():
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     break
                 self.changed.wait(min(.1, remaining))
-        return self.status()
+        return self.status(viewer=agent_id)
