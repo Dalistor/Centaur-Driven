@@ -7,10 +7,10 @@ import subprocess
 import tempfile
 import threading
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 from centaur_cli.agent import project_prompt, run_turn
-from centaur_cli.context import active_messages, model_view, compact_chat, context_label, estimate_tokens, record_context, auto_compaction_needed, save_compaction_progress, save_compaction, CompactionPaused
+from centaur_cli.context import active_messages, model_view, compact_chat, prune_tool_results, context_label, estimate_tokens, record_context, auto_compaction_needed, save_compaction_progress, save_compaction, CompactionPaused
 from centaur_cli.history import ChatStore
 from centaur_cli.interaction import TurnCancelled, RequestTimeout
 from centaur_cli.native_client import NativeClient, codex_usage, claude_context_usage
@@ -134,6 +134,8 @@ class ContextTests(unittest.TestCase):
             state, _, _ = compact_chat(self.chat, client)
         self.assertEqual(counter.read_text(), '2')
         self.assertEqual(state['summary'], 'Objetivo preservado; validar testes.')
+        spend = self.chat.pop('spend')  # O resumo e a revisão entram no gasto; o resto do chat não muda.
+        self.assertEqual((spend['requests'], spend['input'], spend['output']), (2, 200, 40))
         self.assertEqual(self.chat, original)
 
     def test_auto_compaction_precedes_main_request_and_preserves_history(self):
@@ -480,6 +482,47 @@ class ContextTests(unittest.TestCase):
         self.client.complete.side_effect = None
         compact_chat(self.store.list()[0], self.client)
         self.assertEqual(len(json.loads(self.client.complete.call_args_list[0].args[1][1]['content'])['fragmento']), 3000)
+
+    def test_short_budget_keeps_time_for_a_smaller_attempt_that_finishes(self):
+        self.client.supports_request_timeout = True
+        elapsed, limits, sizes = [0], [], []
+        def reply(model, messages, tools, **options):
+            limits.append(options['request_timeout'])
+            sizes.append(len(json.loads(messages[1]['content'])['fragmento']))
+            if len(limits) == 1:
+                elapsed[0] += options['request_timeout']
+                raise RequestTimeout('demorou')
+            elapsed[0] += 20
+            return {'content': 'Requisitos e pendências preservados.'}
+        self.client.complete.side_effect = reply
+        with patch('centaur_cli.context.time.monotonic', side_effect=lambda: elapsed[0]):
+            with patch.dict(os.environ, {'CENTAUR_COMPACT_TIMEOUT': '1800'}):
+                state, _, _ = compact_chat(self.chat, self.client, time_budget=360)
+        self.assertEqual(limits[:2], [180, 90])
+        self.assertEqual(sizes[1], sizes[0] // 2)
+        self.assertEqual(state['summary'], 'Requisitos e pendências preservados.')
+
+    def test_summary_uses_the_low_effort_known_by_the_cli_without_opening_config(self):
+        self.client.model_efforts = {}
+        self.client.known_efforts = lambda model: ['default', 'low', 'high']
+        compact_chat(self.chat, self.client)
+        self.assertEqual(self.client.complete.call_args.kwargs['effort'], 'low')
+
+    def test_pruning_leaves_the_live_session_intact_when_the_summary_comes_next(self):
+        client = MagicMock(backend='claude', context_windows={'main': 20000}, model_efforts={})
+        client.cache_warm.return_value = True
+        messages = [{'role': 'user', 'content': 'Trabalhe ' + 'x' * 60000}]
+        for index in range(12):
+            messages += [{'role': 'assistant', 'content': None, 'tool_calls': [
+                {'id': str(index), 'type': 'function', 'function': {'name': 'read_file', 'arguments': '{}'}}]},
+                {'role': 'tool', 'tool_call_id': str(index), 'content': 'y' * 3000}]
+        chat = {'id': 'c', 'model': 'main', 'messages': messages}
+        self.assertFalse(prune_tool_results(chat, client, messages, []))
+        self.assertNotIn('tool_pruning', chat)
+        # Com a compactação adiada, ou sem sessão viva para resumir, a poda continua valendo.
+        self.assertTrue(prune_tool_results({**chat, 'compaction_retry_at': 10 ** 6}, client, messages, []))
+        client.cache_warm.return_value = False
+        self.assertTrue(prune_tool_results(dict(chat), client, messages, []))
 
     def test_auto_failure_saves_progress_without_running_main_request(self):
         original = copy.deepcopy(self.chat['messages'])

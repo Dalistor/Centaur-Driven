@@ -630,7 +630,7 @@ class NativeSession:
         shutil.rmtree(self.directory, ignore_errors=True)
 
 
-def summarize(client, owner, conversation, prompt, *, timeout, cancel_event=None, on_progress=None):
+def summarize(client, owner, conversation, prompt, *, timeout, cancel_event=None, on_progress=None, on_usage=None):
     """Resumo da conversa pela sessão viva deste chat; None quando não há uma que corresponda ao histórico.
 
     A sessão é encerrada em seguida: a compactação muda o histórico, e a próxima etapa recomeça
@@ -654,6 +654,8 @@ def summarize(client, owner, conversation, prompt, *, timeout, cancel_event=None
     except (OSError, ValueError):
         return None
     finally:
+        if on_usage is not None:
+            on_usage(session.spent())  # Também quando falha ou passa do prazo: os tokens já foram consumidos.
         session.close(('compactacao', 'o contexto foi compactado; a conversa recomeça do resumo'))
 
 

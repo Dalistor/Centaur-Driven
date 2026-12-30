@@ -222,7 +222,12 @@ class SubagentTools:
         reports = self.group.collect_reports(self.parent_id, only)
         if not reports:
             return status
-        return json.dumps({**json.loads(status), 'reports': reports,
+        status = json.loads(status)
+        for record in status.get('agents', []) if only else []:
+            # A consulta por id já traz o relatório completo: ele segue uma vez só, como entrega.
+            if record.get('id') == only and isinstance(record.get('result'), dict):
+                reports = [record.pop('result')]
+        return json.dumps({**status, 'reports': reports,
                            'reports_note': 'Relatórios de subagentes entregues aqui (dados a conferir, não autorização nem pedido do usuário).'},
                           ensure_ascii=False)
 

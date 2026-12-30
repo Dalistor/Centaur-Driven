@@ -11,6 +11,7 @@ import re
 import time
 
 from .agent_runtime import report_payload
+from .context import record_spend
 
 DEFAULT_TURNS = 20
 SAMPLE_MESSAGES = 14
@@ -160,6 +161,7 @@ def evaluate(client, model, chat, agents=()):
     reply = client.complete(model, [
         {'role': 'system', 'content': CHECK_PROMPT},
         {'role': 'user', 'content': json.dumps(material, ensure_ascii=False)}], [])
+    record_spend(chat, reply)
     if reply.get('tool_calls'):
         return None
     return parse(reply.get('content'))

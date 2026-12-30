@@ -14,7 +14,7 @@ import threading
 import time
 from uuid import uuid4
 
-from .attachments import prepare_file, capture_screen, check_support, persist, summary_attachments, load_copy, prepare_bytes, MAX_PENDING
+from .attachments import prepare_file, capture_screen, check_support, persist, summary_attachments, load_copy, prepare_bytes, provider_messages, MAX_PENDING
 from .backends import create_client
 from .config import save_config, validate
 from .settings import ConfigPicker
@@ -947,7 +947,8 @@ class Terminal:
         try:
             state, before, after = compact_chat(chat, client, cancel_event,
                 progress=lambda notice: self.events.put(('progress', notice)),
-                checkpoint=lambda pending: save_compaction_progress(chat, self.store, pending, cancel_event))
+                checkpoint=lambda pending: save_compaction_progress(chat, self.store, pending, cancel_event),
+                prepare=lambda view: provider_messages(self.root, chat['id'], client, chat['model'], view))
             self.events.put(('compacted', (chat, cancel_event, state, before, after)))
         except Exception as error:
             message = getattr(client, 'redact', str)(str(error))

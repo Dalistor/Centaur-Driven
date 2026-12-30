@@ -1,4 +1,5 @@
 """Sessão persistente do Claude com ferramentas via MCP, exercitada com um CLI de fixture."""
+import base64
 import json
 import os
 from pathlib import Path
@@ -16,7 +17,7 @@ from centaur_cli.agent import run_turn
 from centaur_cli.agent_runtime import report_text
 from centaur_cli.history import ChatStore
 from centaur_cli.interaction import TurnCancelled
-from centaur_cli.native_client import NativeClient
+from centaur_cli.native_client import ModelReply, NativeClient
 from centaur_cli.tools import ProjectTools
 
 # Fala o mesmo protocolo do CLI real: stream-json em stdin/stdout e cliente MCP do servidor configurado.
@@ -191,6 +192,37 @@ class NativeSessionTests(unittest.TestCase):
         self.assertEqual(native_session.SESSIONS, [])  # O histórico mudou: a próxima etapa recomeça do resumo.
         # Sem sessão que corresponda ao histórico, vale o caminho de sempre.
         self.assertIsNone(self.client.summarize_session(self.chat['id'], active_messages(self.chat), 'x', timeout=5))
+
+    def test_live_summary_recognizes_a_conversation_with_an_attached_image_and_counts_its_tokens(self):
+        from centaur_cli import attachments
+        from centaur_cli.context import compact_chat
+        png = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==')
+        with patch.object(attachments, 'load_copy', return_value=png), patch.object(attachments, 'check_support'):
+            self.chat['messages'].append({'role': 'user', 'content': 'veja', 'attachments': [{'name': 'a.png', 'kind': 'image'}]})
+            run_turn(self.chat, self.client, self.tools, self.store, lambda: None)
+            self.turn('leia o arquivo')
+            self.turn('leia o arquivo de novo')
+            requests = self.chat['spend']['requests']
+            with patch.object(self.client, 'complete', side_effect=AssertionError('o histórico não deve ser reenviado')):
+                state, _, _ = compact_chat(self.chat, self.client, prepare=lambda view: attachments.provider_messages(
+                    self.root, self.chat['id'], self.client, 'fixture', view))
+        self.assertIn('pedido automático', state['summary'])
+        self.assertEqual(self.chat['spend']['requests'], requests + 1)
+
+    def test_live_summary_that_stalls_leaves_time_for_the_regular_one_and_is_still_counted(self):
+        from centaur_cli.context import compact_chat
+        self.turn('leia o arquivo')
+        self.turn('leia o arquivo de novo')
+        spent, limits = self.chat['spend']['input'], []
+        def stalled(session, prompt, *, timeout, **options):
+            limits.append(timeout)
+            session.bill('resumo', {'input_tokens': 1000, 'output_tokens': 1})
+        reply = ModelReply({'role': 'assistant', 'content': 'Resumo'}, 'fixture', {'prompt_tokens': 500, 'completion_tokens': 9})
+        with patch.object(native_session.NativeSession, 'summary', stalled), patch.object(self.client, 'complete', return_value=reply):
+            state, _, _ = compact_chat(self.chat, self.client, time_budget=360)
+        self.assertEqual(state['summary'], 'Resumo')
+        self.assertAlmostEqual(limits[0], 180, delta=5)
+        self.assertEqual(self.chat['spend']['input'], spent + 1500)
 
     def test_live_summary_suspends_pending_tool_calls_and_ignores_a_session_that_diverged(self):
         system = {'role': 'system', 'content': 'Você é Centaur'}
