@@ -1,6 +1,6 @@
 # Changelog
 
-## Não lançado
+## 1.16.0 — 2026-12-30
 
 - Nova marca: a Convergência vira um arco armado, metade prata e metade verde, com a flecha verde no centro.
 - Nova abertura, de 4,8 s para 2,8 s: o arco é traçado, arma, dispara a flecha pela tela e se rearma,

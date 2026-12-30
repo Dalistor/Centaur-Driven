@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1400" height="672" viewBox="0 0 1400 672">
-<title>Centaur CLI 1.15.0 — demonstração do renderer real</title>
+<title>Centaur CLI 1.16.0 — demonstração do renderer real</title>
 <rect width="100%" height="100%" fill="#1e1e1e"/>
 <g font-family="DejaVu Sans Mono, DejaVu Sans, monospace" font-size="15">
 <rect x="200" y="21" width="10" height="21" fill="#1e1e1e"/>
@@ -7,7 +7,7 @@
 <rect x="220" y="21" width="130" height="21" fill="#1e1e1e"/>
 <text y="37" fill="#d0d0d0" font-weight="bold"><tspan x="220">N</tspan><tspan x="230">o</tspan><tspan x="240">v</tspan><tspan x="250">a</tspan><tspan x="270">c</tspan><tspan x="280">o</tspan><tspan x="290">n</tspan><tspan x="300">v</tspan><tspan x="310">e</tspan><tspan x="320">r</tspan><tspan x="330">s</tspan><tspan x="340">a</tspan></text>
 <rect x="980" y="21" width="220" height="21" fill="#1e1e1e"/>
-<text y="37" fill="#929292" font-weight="normal"><tspan x="980">C</tspan><tspan x="1000">E</tspan><tspan x="1020">N</tspan><tspan x="1040">T</tspan><tspan x="1060">A</tspan><tspan x="1080">U</tspan><tspan x="1100">R</tspan><tspan x="1130">v</tspan><tspan x="1140">1</tspan><tspan x="1150">.</tspan><tspan x="1160">1</tspan><tspan x="1170">5</tspan><tspan x="1180">.</tspan><tspan x="1190">0</tspan></text>
+<text y="37" fill="#929292" font-weight="normal"><tspan x="980">C</tspan><tspan x="1000">E</tspan><tspan x="1020">N</tspan><tspan x="1040">T</tspan><tspan x="1060">A</tspan><tspan x="1080">U</tspan><tspan x="1100">R</tspan><tspan x="1130">v</tspan><tspan x="1140">1</tspan><tspan x="1150">.</tspan><tspan x="1160">1</tspan><tspan x="1170">6</tspan><tspan x="1180">.</tspan><tspan x="1190">0</tspan></text>
 <rect x="200" y="42" width="170" height="21" fill="#1e1e1e"/>
 <text y="58" fill="#929292" font-weight="normal"><tspan x="200">/</tspan><tspan x="210">p</tspan><tspan x="220">r</tspan><tspan x="230">o</tspan><tspan x="240">j</tspan><tspan x="250">e</tspan><tspan x="260">t</tspan><tspan x="270">o</tspan><tspan x="280">s</tspan><tspan x="290">/</tspan><tspan x="300">c</tspan><tspan x="310">e</tspan><tspan x="320">n</tspan><tspan x="330">t</tspan><tspan x="340">a</tspan><tspan x="350">u</tspan><tspan x="360">r</tspan></text>
 <rect x="600" y="42" width="330" height="21" fill="#1e1e1e"/>
