@@ -495,8 +495,22 @@ compatíveis fazem cache do prefixo por conta própria. `CENTAUR_OPENROUTER_STRE
 Com o backend Claude, o CLI permanece aberto durante o chat: a conversa é nativa (com o cache
 de prompt do próprio CLI) e as ferramentas do Centaur são chamadas por um servidor MCP local,
 continuando sujeitas às permissões, hooks e histórico do Centaur. Compactação, `/retry` após
-erro, troca de modelo ou interrupção reiniciam a sessão a partir do histórico salvo. Sessões
-ociosas por cinco minutos são encerradas. `CENTAUR_NATIVE_SESSION=0`, ou um CLI sem as opções
+erro e troca de modelo reiniciam a sessão a partir do histórico salvo, reenviado sem cache. Ctrl+C
+seguido de `/retry` continua a mesma conversa nativa. Sessões ociosas por 30 minutos são encerradas.
+
+A conversa nativa do chat principal é gravada pelo próprio CLI: ao reabrir o Centaur, depois da pausa
+de 30 minutos ou se o CLI cair entre etapas, ela é retomada (`--resume`) em vez de reenviar o
+histórico. Isso vale enquanto o cache do provedor ainda pode existir (uma hora na assinatura, cinco
+minutos com `ANTHROPIC_API_KEY`); depois, a conversa recomeça do histórico salvo, já com a poda de
+resultados antigos. A transcrição fica na pasta do Claude (`~/.claude/projects`), fora do projeto, e é
+apagada quando o chat é excluído ou a conversa deixa de servir; em `~/.config/centaur/native-sessions` ficam só
+identificadores. Subagentes não são gravados. `CENTAUR_NATIVE_RESUME=0` desativa a gravação e a retomada.
+
+Em todos os backends, o system prompt que abre a conversa não muda enquanto o cache dela estiver
+quente. Liberação de comando, modo de permissões, meta, data, skills e `AGENTS.md` alterados durante o
+chat seguem como um aviso curto no fim da conversa, e entram no prompt na próxima vez que ela recomeçar.
+
+`CENTAUR_NATIVE_SESSION=0`, ou um CLI sem as opções
 necessárias, volta ao modo de uma chamada por etapa. O backend Codex continua nesse modo.
 
 Resultados antigos e volumosos de ferramentas saem do contexto enviado (o histórico salvo permanece

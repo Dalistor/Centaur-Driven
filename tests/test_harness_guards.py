@@ -87,7 +87,10 @@ class TurnGuardTests(Base):
         self.assertEqual(prompts[0], prompts[1])
         self.chat['messages'].append({'role': 'user', 'content': 'de novo'})
         run_turn(self.chat, self.client(reply), self.tools(), self.store, lambda: None)
-        self.assertIn('make deploy', prompts[-1])
+        # No turno seguinte o prefixo continua o mesmo: a liberação chega como aviso no fim da conversa.
+        self.assertEqual(prompts[-1], prompts[0])
+        self.assertTrue(any('make deploy' in str(message.get('content')) and message.get('agent_source') == 'settings'
+                            for message in self.chat['messages']))
 
 
 class FileGuardTests(Base):

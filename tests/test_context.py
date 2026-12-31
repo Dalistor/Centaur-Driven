@@ -169,6 +169,7 @@ class ContextTests(unittest.TestCase):
         self.client.complete.side_effect = RuntimeError('falha de resumo')
         with self.assertRaisesRegex(RuntimeError, 'automática falhou'):
             run_turn(self.chat, self.client, ProjectTools(self.root, lambda _: True), self.store, lambda: None)
+        self.chat.pop('system_prompt', None)  # O prompt de abertura fica guardado para a próxima tentativa.
         self.assertEqual(self.chat, original)
         self.assertTrue(all(call.args[2] == [] for call in self.client.complete.call_args_list))
 
@@ -611,6 +612,7 @@ class ContextTests(unittest.TestCase):
         with patch('centaur_cli.agent.compact_chat', side_effect=CompactionPaused('Compactação pausada; use $compact.')):
             with self.assertRaises(CompactionPaused):
                 run_turn(self.chat, self.client, ProjectTools(self.root, lambda _: True), self.store, lambda: None)
+        self.chat.pop('system_prompt', None)  # O prompt de abertura fica guardado para a próxima tentativa.
         self.assertEqual(self.chat, before)
         terminal = Terminal(self.root, 'main', self.store, self.client)
         terminal.chat = self.chat

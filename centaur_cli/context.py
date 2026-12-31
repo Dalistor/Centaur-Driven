@@ -426,7 +426,7 @@ def compact_chat(chat, client, cancel_event=None, progress=None, checkpoint=None
             public['attachments'] = summary_attachments(message['attachments'])
         if message.get('agent_source'):
             # Aviso do harness ou texto de outro agente: o resumo não pode atribuí-lo ao usuário.
-            public['role'] = 'harness' if message['agent_source'] in ('hook', 'goal') else 'agente'
+            public['role'] = 'harness' if message['agent_source'] in ('hook', 'goal', 'settings') else 'agente'
         return public
     def material(through):
         public = [visible(index, message) for index, message in enumerate(messages[start:through], start)]

@@ -126,7 +126,7 @@ def sample(messages):
                 if len(picked) >= SAMPLE_MESSAGES:
                     break
                 continue
-            role = 'harness' if source in ('goal', 'hook') else 'subagente'
+            role = 'harness' if source in ('goal', 'hook', 'settings') else 'subagente'
         elif role == 'tool':
             text, reports = delivered_reports(text)
             picked.extend(report_entry(result) for result in reversed(reports))
