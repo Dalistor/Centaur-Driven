@@ -1,4 +1,4 @@
-"""Registro da conversa nativa do Claude CLI de cada chat, para retomá-la em outro processo.
+"""Registro da conversa nativa (Claude ou Codex CLI) de cada chat, para retomá-la em outro processo.
 
 Guarda só identificadores e impressões digitais: o texto fica na transcrição do próprio CLI. O registro
 existe apenas entre etapas concluídas; durante uma etapa ele é retirado, porque a transcrição pode
@@ -9,6 +9,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import tempfile
 import time
 from pathlib import Path
@@ -19,11 +20,14 @@ IDENTIFIER = re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
 OWNER = re.compile(r'[0-9a-f]{32}')
 
 
-def lifetime():
+def lifetime(backend='claude'):
     """Por quanto tempo o cache do provedor ainda pode existir; depois disso, retomar não economiza.
 
     O CLI pede cache de uma hora na assinatura e de cinco minutos com chave de API.
+    A OpenAI não informa um prazo ao Codex; meia hora é o mesmo tempo em que uma sessão ociosa fica aberta.
     """
+    if backend == 'codex':
+        return 1800
     return 300 if os.environ.get('ANTHROPIC_API_KEY', '').strip() else 3600
 
 
@@ -38,9 +42,12 @@ def record_path(owner):
     return credentials_path().parent / 'native-sessions' / (owner + '.json') if OWNER.fullmatch(str(owner or '')) else None
 
 
-def transcripts(identifier):
+def transcripts(identifier, backend='claude'):
     if not IDENTIFIER.fullmatch(str(identifier or '')):
         return []
+    if backend == 'codex':
+        base = Path(os.environ.get('CODEX_HOME') or Path.home() / '.codex') / 'sessions'
+        return list(base.glob('*/*/*/rollout-*' + identifier + '*'))
     base = Path(os.environ.get('CLAUDE_CONFIG_DIR') or Path.home() / '.claude') / 'projects'
     return list(base.glob('*/' + identifier + '*'))
 
@@ -70,6 +77,7 @@ def read(owner):
         return None
     if (not isinstance(value, dict) or not IDENTIFIER.fullmatch(str(value.get('session')))
             or not isinstance(value.get('synced'), list) or not isinstance(value.get('roles'), list)
+            or value.setdefault('backend', 'claude') not in ('claude', 'codex')
             or type(value.get('used_at')) not in (int, float) or type(value.get('pid')) is not int):
         return None
     return value
@@ -77,7 +85,7 @@ def read(owner):
 
 def recent(owner):
     value = read(owner)
-    return value if value and 0 <= time.time() - value['used_at'] < lifetime() else None
+    return value if value and 0 <= time.time() - value['used_at'] < lifetime(value['backend']) else None
 
 
 def busy(owner):
@@ -108,8 +116,14 @@ def unlink(owner):
             pass
 
 
-def erase(identifier):
-    for path in transcripts(identifier):
+def erase(identifier, backend='claude'):
+    if backend == 'codex' and IDENTIFIER.fullmatch(str(identifier or '')) and (command := shutil.which('codex')):
+        # O Codex também indexa a conversa em um banco próprio; só ele a remove por inteiro.
+        try:
+            subprocess.run([command, 'delete', '--force', identifier], stdin=subprocess.DEVNULL, capture_output=True, timeout=10)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    for path in transcripts(identifier, backend):
         try:
             shutil.rmtree(path) if path.is_dir() and not path.is_symlink() else path.unlink(missing_ok=True)
         except OSError:
@@ -120,5 +134,5 @@ def forget(owner):
     """Apaga o registro e a transcrição correspondente do CLI."""
     value = read(owner)
     if value:
-        erase(value['session'])
+        erase(value['session'], value['backend'])
     unlink(owner)

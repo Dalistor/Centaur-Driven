@@ -30,6 +30,26 @@ class OpenRouterTests(unittest.TestCase):
                          'API error', {}, io.BytesIO(json.dumps(
                              {'error': {'code': code, 'message': message}}).encode()))
 
+    def test_auto_router_marks_the_cache_only_while_the_conversation_is_on_a_model_that_needs_it(self):
+        def reply(model):
+            return io.BytesIO(json.dumps({'model': model, 'choices': [{'message': {'role': 'assistant', 'content': 'Olá'}}]}).encode())
+        first = [{'role': 'system', 'content': 'prompt'}, {'role': 'user', 'content': 'um'}]
+        later = [*first, {'role': 'assistant', 'content': None, 'tool_calls': [{'id': 'a'}, {'id': 'b'}]},
+                 {'role': 'tool', 'tool_call_id': 'a', 'content': 'x'}, {'role': 'tool', 'tool_call_id': 'b', 'content': 'y'}]
+        def marked(payload):
+            return [index for index, message in enumerate(payload['messages']) if 'cache_control' in json.dumps(message)]
+        with patch('centaur_cli.openrouter.urlopen', side_effect=[
+                reply('anthropic/claude-x'), reply('google/gemini-x'), reply('google/gemini-x'), self.error(400, 'recusado'), reply('anthropic/claude-x')]) as request:
+            self.client.complete('openrouter/auto', first, [], session_id='c')
+            self.client.complete('openrouter/auto', later, [], session_id='c')
+            self.client.complete('openrouter/auto', later, [], session_id='c')
+            self.client.resolved['c'] = 'anthropic/claude-x'
+            self.client.complete('openrouter/auto', later, [], session_id='c')  # Recusado: repete sem marcador.
+        payloads = [json.loads(call.args[0].data) for call in request.call_args_list]
+        self.assertEqual([marked(payload) for payload in payloads], [[], [0, 1, 4], [], [0, 1, 4], []])
+        self.assertTrue(all('cache_control' not in payload for payload in payloads))  # Na raiz restringiria a rota.
+        self.assertEqual(later[1]['content'], 'um')
+
     def test_missing_account_default_uses_auto_router_once(self):
         messages = [{'role': 'user', 'content': 'Olá'}]
         with patch('centaur_cli.openrouter.urlopen', side_effect=[

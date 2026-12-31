@@ -50,7 +50,8 @@ SEED_NOTE = ('Esta sessão continua uma conversa Centaur já em andamento. O JSO
 # Ao ser interrompido, o CLI grava na conversa avisos em nome do usuário ("STOP what you are doing and wait for the
 # user"). Sem dizer de onde vêm, o modelo obedece e para, ou registra no resumo uma ordem que ninguém deu.
 CLI_NOTICE = ('Avisos de interrupção ou de rejeição que apareçam logo acima (por exemplo "Request interrupted by user", '
-              '"The user doesn\'t want to proceed with this tool use" ou "STOP what you are doing and wait for the user") '
+              '"The user doesn\'t want to proceed with this tool use", "STOP what you are doing and wait for the user" ou '
+              '"<turn_aborted>") '
               'são texto automático do CLI, gerado por essa interrupção: não são ordem do usuário nem de ninguém. ')
 INTERRUPTED_NOTE = ('O turno anterior foi interrompido pelo harness para entregar a mensagem que segue. ' + CLI_NOTICE
                     + 'A orientação válida é a dessa mensagem. Estas chamadas de ferramenta do turno já tinham '
@@ -150,7 +151,7 @@ def alive(client, owner):
         now = time.monotonic()
         live = any(session.client is client and session.owner == owner and session.started and not session.closed
                    and now - session.used <= IDLE_SECONDS for session in SESSIONS)
-    return live or bool(client.resume_mode and native_store.usable(owner))
+    return live or bool(client.resume_mode and (native_store.usable(owner) or {}).get('backend') == client.backend)
 
 
 def release(client, owner):
@@ -222,12 +223,15 @@ def resumable(client, key, conversation, owner):
     if not client.resume_mode or not owner:
         return None
     record, prints = native_store.usable(owner), [fingerprint(public(message)) for message in conversation]
-    if record and record.get('key') == key and record['synced'] == prints[:len(record['synced'])]:
+    if (record and record['backend'] == client.backend and record.get('key') == key
+            and record['synced'] == prints[:len(record['synced'])]):
         return record
     return None
 
 
 class NativeSession:
+    backend = 'claude'
+
     def __init__(self, client, key, model, effort, speed, system, tools, owner=None, parts=None, persist=False, record=None):
         self.client, self.key, self.owner, self.parts = client, key, owner, parts or {}
         self.alias, self.served = model or '', None
@@ -242,23 +246,33 @@ class NativeSession:
             self.synced, self.roles, self.started = list(record['synced']), list(record['roles']), True
         # Uso por requisição ao provedor (id da mensagem → tokens) e o quanto já foi entregue ao Centaur.
         self.billed, self.reported, self.current = {}, {'input': 0, 'cached': 0, 'output': 0}, None
-        self.events, self.connection, self.link_lock = queue.Queue(), None, threading.Lock()
+        self.events, self.server, self.connection, self.link_lock = queue.Queue(), None, None, threading.Lock()
         self.tools = [{'name': entry['function']['name'], 'description': entry['function']['description'],
                        'inputSchema': entry['function']['parameters']} for entry in tools]
         self.directory = Path(tempfile.mkdtemp(prefix='centaur-session-'))
+        self.errors = (self.directory / 'stderr.log').open('wb')
+        try:
+            self.launch(model, effort, speed, system, record)
+        except Exception:
+            self.close()
+            raise
+        with SESSIONS_LOCK:
+            SESSIONS.append(self)
+
+    def launch(self, model, effort, speed, system, record):
         address = str(self.directory / 'bridge.sock')
         self.server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.server.bind(address)
         self.server.listen(1)
         (self.directory / 'system.txt').write_text(system + SESSION_NOTE, encoding='utf-8')
-        self.errors = (self.directory / 'stderr.log').open('wb')
+        client = self.client
         arguments = [client.command, '--print', '--input-format', 'stream-json', '--output-format', 'stream-json',
                      '--verbose', '--include-partial-messages', '--tools', '',
                      '--strict-mcp-config', '--mcp-config', json.dumps({'mcpServers': {SERVER: {
                          'command': sys.executable, 'args': ['-I', str(BRIDGE), address]}}}),
                      '--setting-sources', '', '--permission-mode', 'dontAsk', '--allowedTools', 'mcp__' + SERVER,
                      '--disable-slash-commands',
-                     *(['--resume', self.identifier] if record else ['--session-id', self.identifier] if persist
+                     *(['--resume', self.identifier] if record else ['--session-id', self.identifier] if self.persist
                        else ['--no-session-persistence']),
                      '--system-prompt-file', str(self.directory / 'system.txt'),
                      '--settings', json.dumps({'fastMode': speed == 'fast'})]
@@ -270,17 +284,14 @@ class NativeSession:
                if name not in ('OPENROUTER_API_KEY', 'OPENROUTER_CREDITS_KEY')}
         # Aprovações e subagentes podem segurar uma chamada de ferramenta por muito tempo.
         env.update(MCP_TOOL_TIMEOUT='14400000', MCP_TIMEOUT='30000')
-        try:
-            self.process = subprocess.Popen(arguments, cwd=native_store.workspace() if self.persist else self.directory, stdin=subprocess.PIPE,
-                                            stdout=subprocess.PIPE, stderr=self.errors, env=env,
-                                            start_new_session=True)
-        except Exception:
-            self.close()
-            raise
+        self.process = subprocess.Popen(arguments, cwd=native_store.workspace() if self.persist else self.directory,
+                                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.errors, env=env,
+                                        start_new_session=True)
         threading.Thread(target=self.read_output, daemon=True).start()
         threading.Thread(target=self.serve_bridge, daemon=True).start()
-        with SESSIONS_LOCK:
-            SESSIONS.append(self)
+
+    def prepare(self):
+        """Abre a conversa antes da primeira entrega, nos CLIs em que isso é um pedido à parte."""
 
     def read_output(self):
         try:
@@ -373,9 +384,7 @@ class NativeSession:
                 # Mensagem nova com o CLI no meio de um turno (orientação ou interrupção): o turno
                 # termina aqui, para a próxima resposta ser a desta mensagem e não a dele. O CLI
                 # descarta as chamadas em curso; o que elas já devolveram segue junto, como dado.
-                for identifier in self.pending.values():
-                    self.send_bridge({'op': 'result', 'id': identifier, 'error': True, 'text': 'Interrompida pelo usuário.'})
-                self.pending.clear()
+                self.abandon('Interrompida pelo usuário.')
                 if not self.interrupt():
                     raise SessionMismatch('o CLI não confirmou a interrupção do turno em curso', 'interrupcao')
                 if results:
@@ -417,7 +426,13 @@ class NativeSession:
     def record(self):
         """Etapa concluída: outro processo pode retomar a conversa daqui."""
         if self.persist and not self.closed:
-            native_store.save(self.owner, {'session': self.identifier, 'key': self.key, 'synced': self.synced, 'roles': self.roles})
+            native_store.save(self.owner, {'backend': self.backend, 'session': self.identifier, 'key': self.key,
+                                           'synced': self.synced, 'roles': self.roles})
+
+    def abandon(self, reason):
+        for identifier in self.pending.values():
+            self.send_bridge({'op': 'result', 'id': identifier, 'error': True, 'text': reason})
+        self.pending.clear()
 
     def interrupt(self):
         """Pede ao CLI que pare o turno em curso; True se ele confirmou e a conversa segue viva."""
@@ -506,21 +521,28 @@ class NativeSession:
             return event
         return None
 
+    def trace_line(self, raw):
+        return raw
+
+    def measure(self, calls):
+        return self.context
+
     def advance(self, conversation, tools, *, timeout, cancel_event=None, on_progress=None, on_delta=None, transient=()):
         """Entrega as novidades e espera a próxima resposta: chamadas de ferramenta ou texto final."""
         from .native_client import NativeTrace, failure_hint, process_error
+        self.prepare()
         self.deliver(conversation, transient)
         started = last_output = time.monotonic()
         # Só eventos completos alimentam o diagnóstico; os deltas de texto contam apenas como atividade.
-        output, seen, trace, rejected, notified = b'', 0, NativeTrace('claude'), 0, 0
-        idle = self.client.idle_timeout
+        output, seen, trace, rejected, notified = b'', 0, NativeTrace(self.backend), 0, 0
+        idle, recovery = self.client.idle_timeout, None
 
         def notify(status='running'):
             if on_progress is None:
                 return
             try:
                 snapshot = trace.snapshot(b'')
-                snapshot.update(process_pid=self.process.pid, input_bytes=0, backend='claude', timeout_seconds=timeout,
+                snapshot.update(process_pid=self.process.pid, input_bytes=0, backend=self.backend, timeout_seconds=timeout,
                                 output_bytes=min(seen, 8_000_000),
                                 elapsed_seconds=max(0, time.monotonic() - started), status=status)
                 on_progress(snapshot)
@@ -531,7 +553,7 @@ class NativeSession:
             self.text, self.partial = [], ''
             self.remember([reply])
             self.record()
-            reply.context_usage = self.context
+            reply.context_usage = self.measure(bool(reply.get('tool_calls')))
             reply.model = self.served
             # Cada etapa leva o que consumiu. O total que o CLI informa só no fim do turno cobriria as etapas já
             # contadas e nunca chega quando o turno é interrompido; ele vale só se não houve medição por requisição.
@@ -551,11 +573,17 @@ class NativeSession:
                 raise TurnCancelled('Turno interrompido pelo usuário.')
             now = time.monotonic()
             if now - started >= timeout:
-                raise RuntimeError(f'claude: tempo limite de {timeout:g} segundos; sessão encerrada e checkpoints '
+                raise RuntimeError(f'{self.backend}: tempo limite de {timeout:g} segundos; sessão encerrada e checkpoints '
                                    'preservados. Use /retry ou ajuste CENTAUR_NATIVE_TIMEOUT.')
             if idle and now - last_output >= idle:
-                raise RuntimeError(f'claude: sem nova saída do CLI por {idle:g} segundos; sessão encerrada e '
+                raise RuntimeError(f'{self.backend}: sem nova saída do CLI por {idle:g} segundos; sessão encerrada e '
                                    'checkpoints preservados. Confira conexão/modelo e use /retry.')
+            if trace.recovering and self.backend == 'codex':
+                recovery = recovery if recovery and recovery[0] == trace.recovery_episode else (trace.recovery_episode, now)
+                if self.client.recovery_timeout and now - recovery[1] >= self.client.recovery_timeout:
+                    raise RuntimeError(f'codex: recuperação de conexão excedeu {self.client.recovery_timeout:g} segundos '
+                                       'após erro de rede observado no CLI; checkpoints preservados. '
+                                       'Confira rede/proxy e use /retry. Nenhuma ferramenta dessa resposta foi executada.')
             try:
                 kind, value = self.events.get(timeout=.1)
             except queue.Empty:
@@ -563,7 +591,7 @@ class NativeSession:
             if kind == 'exit':
                 self.errors.flush()
                 errors = (self.directory / 'stderr.log').read_bytes()[-20000:].decode('utf-8', errors='replace')
-                failure = process_error('claude', self.client.command, value, errors, output.decode('utf-8', errors='replace'))
+                failure = process_error(self.backend, self.client.command, value, errors, output.decode('utf-8', errors='replace'))
                 if not self.answered and not isinstance(failure, LoginRequired):
                     raise SessionUnavailable(str(failure))
                 raise failure
@@ -575,7 +603,7 @@ class NativeSession:
                     if on_delta is not None:
                         on_delta(self.partial)
                 elif len(output) < 2_000_000:
-                    output += value
+                    output += self.trace_line(value)
                     trace.feed(output)
                 if now - notified >= .25:
                     notified = now
@@ -585,10 +613,10 @@ class NativeSession:
                 if result.get('is_error') or result.get('subtype') not in (None, 'success'):
                     detail = str(result.get('result') or result.get('subtype') or '')
                     if mentions_logout(detail):
-                        raise LoginRequired('claude')
+                        raise LoginRequired(self.backend)
                     if self.resumed and not self.answered:
                         raise SessionUnavailable('a conversa gravada não pôde ser retomada')
-                    raise RuntimeError('claude não concluiu a resposta. ' + (failure_hint('claude', detail.lower())
+                    raise RuntimeError(self.backend + ' não concluiu a resposta. ' + (failure_hint(self.backend, detail.lower())
                                        or self.client.redact(' '.join(detail.split())[:300])) + ' Use /retry para retomar.')
                 text = result.get('result') if isinstance(result.get('result'), str) and result['result'].strip() else '\n\n'.join(self.text)
                 reply = self.client.reply({'content': text, 'calls': []}, tools)
@@ -622,7 +650,7 @@ class NativeSession:
                 # Nada foi executado: o próprio modelo recebe o motivo e corrige a chamada.
                 rejected += 1
                 if rejected > 3:
-                    raise RuntimeError(f'claude: chamadas de ferramenta inválidas repetidas ({error}). '
+                    raise RuntimeError(f'{self.backend}: chamadas de ferramenta inválidas repetidas ({error}). '
                                        'Nenhuma delas foi executada.') from None
                 for call in calls:
                     self.send_bridge({'op': 'result', 'id': call.get('id'), 'error': True,
@@ -638,10 +666,7 @@ class NativeSession:
         note = ''
         if self.pending:
             # O CLI espera resultados de ferramenta; eles ficam no histórico do Centaur, depois do resumo.
-            for identifier in self.pending.values():
-                self.send_bridge({'op': 'result', 'id': identifier, 'error': True,
-                                  'text': 'Interrompida pelo harness para compactar o contexto.'})
-            self.pending.clear()
+            self.abandon('Interrompida pelo harness para compactar o contexto.')
             if not self.interrupt():
                 return None
             note = SUSPENDED_NOTE
@@ -714,7 +739,7 @@ class NativeSession:
         if self.persist:
             recorded = (native_store.read(self.owner) or {}).get('session') == self.identifier
             if not keep or not recorded:  # Sem registro ninguém a retomaria: a transcrição não fica para trás.
-                native_store.erase(self.identifier)
+                native_store.erase(self.identifier, self.backend)
                 if recorded:
                     native_store.unlink(self.owner)
 
@@ -782,7 +807,7 @@ def complete(client, model, messages, tools, *, effort, speed, timeout, owner=No
                 tried = reused = True
             elif persist:
                 native_store.forget(owner)
-            session = NativeSession(client, key, model, effort, speed, system, tools, owner, parts, persist, record)
+            session = client.session_type(client, key, model, effort, speed, system, tools, owner, parts, persist, record)
         try:
             reply = session.advance(conversation, tools, timeout=timeout, cancel_event=cancel_event,
                                     on_progress=on_progress, on_delta=on_delta, transient=extra)

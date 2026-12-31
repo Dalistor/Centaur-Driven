@@ -489,7 +489,8 @@ fecha a conexão, o que interrompe a geração nos provedores compatíveis. Falh
 (HTTP 408/429/5xx, erro de conexão ou stream interrompido) são repetidas até três vezes com
 espera crescente, dentro do prazo da requisição; nada de uma resposta parcial é executado.
 Modelos `anthropic/*` recebem o marcador de cache de prompt automático; os demais provedores
-compatíveis fazem cache do prefixo por conta própria. `CENTAUR_OPENROUTER_STREAM=0` e
+compatíveis fazem cache do prefixo por conta própria. Com `openrouter/auto`, o marcador vai a partir da
+segunda chamada enquanto o roteador mantiver a conversa em um modelo `anthropic/*`. `CENTAUR_OPENROUTER_STREAM=0` e
 `CENTAUR_PROMPT_CACHE=0` desativam cada recurso.
 
 Com o backend Claude, o CLI permanece aberto durante o chat: a conversa é nativa (com o cache
@@ -511,12 +512,20 @@ quente. Liberação de comando, modo de permissões, meta, data, skills e `AGENT
 chat seguem como um aviso curto no fim da conversa, e entram no prompt na próxima vez que ela recomeçar.
 
 `CENTAUR_NATIVE_SESSION=0`, ou um CLI sem as opções
-necessárias, volta ao modo de uma chamada por etapa. O backend Codex continua nesse modo.
+necessárias, volta ao modo de uma chamada por etapa.
+
+O backend Codex funciona do mesmo jeito, pelo `codex app-server`: uma conversa nativa por chat, que recebe só o
+que mudou e é retomada ao reabrir o Centaur (até 30 minutos depois do último uso). As ferramentas do Centaur são as únicas com
+acesso ao projeto: o ambiente local do Codex fica desligado, os servidores MCP, hooks e plugins pessoais não são
+carregados e qualquer aprovação nativa é recusada. Diferenças em relação à chamada por etapa: modelo e effort
+em "padrão" seguem o `config.toml` do Codex, e a conversa do chat principal fica em `~/.codex/sessions` e
+aparece na lista de sessões dele até o chat ser excluído. Com `CODEX_API_KEY`, a chave é usada no lugar do
+login salvo. Um Codex sem ferramentas dinâmicas no app-server segue com uma chamada por etapa.
 
 Resultados antigos e volumosos de ferramentas saem do contexto enviado (o histórico salvo permanece
 íntegro) antes de recorrer ao resumo por IA aos 80% da janela de trabalho. Essa poda reescreve
 mensagens antigas e por isso invalida o cache do provedor: com o cache frio (retomada de um chat, pausa
-de mais de 5 minutos, sessão nativa do Claude encerrada) ela começa a 40%; com o cache quente, espera
+de mais de 5 minutos, sessão nativa do Claude ou do Codex encerrada) ela começa a 40%; com o cache quente, espera
 até os 80%, logo antes do resumo.
 A janela de trabalho é a do modelo limitada a 150 mil tokens: como cada chamada reenvia todo
 o contexto ativo, encher uma janela de 400 mil ou 1 milhão multiplica o custo de cada passo.
