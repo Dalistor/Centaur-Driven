@@ -1,5 +1,7 @@
 """Execução de um turno com ferramentas e checkpoints de histórico."""
 
+import difflib
+import hashlib
 import json
 import os
 import platform
@@ -8,14 +10,15 @@ from datetime import date
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from .agent_runtime import neutralize
 from .attachments import provider_messages
 from .tools import TOOLS
-from . import goal, skill_catalog
+from . import __version__, goal, skill_catalog
 from .permissions import MODE_HELP
 from .interaction import RequestTimeout, TurnCancelled
 from .login import LoginRequired
 from . import grants
-from .context import context_used, pruning_limit, prune_old_skills, prune_tool_results, compaction_state, record_context, record_spend, working_window, auto_compaction_needed, compact_chat, save_compaction, save_compaction_progress, context_window, current_context_usage, estimate_tokens, CompactionPaused, model_view
+from .context import cache_warm, context_used, pruning_limit, prune_old_skills, prune_tool_results, compaction_state, record_context, record_spend, working_window, auto_compaction_needed, compact_chat, save_compaction, save_compaction_progress, context_window, current_context_usage, estimate_tokens, CompactionPaused, model_view
 
 
 TOOL_PROMPT = ('Ferramentas de arquivo: localize com glob e grep em vez de run_command; leia com read_file, que numera '
@@ -195,13 +198,74 @@ def project_prompt(root, computer=True, executor=False):
               'No modo auto, o validate-lifecycle.py incluído pode consultar o projeto sem confirmação; '
               'scripts Python genéricos, testes e builds continuam exigindo aprovação. '
               'Histórico fica em .centaur/chats.\n')
+    return prompt + project_instructions(root)
+
+
+def project_instructions(root):
     instructions = Path(root) / 'AGENTS.md'
-    if instructions.is_file():
-        text, limit = instructions.read_text(encoding='utf-8'), agents_limit()
-        prompt += text[:limit]
-        if len(text) > limit:
-            prompt += AGENTS_CUT.format(shown=limit, total=len(text))
-    return prompt
+    if not instructions.is_file():
+        return ''
+    text, limit = instructions.read_text(encoding='utf-8'), agents_limit()
+    return text[:limit] + (AGENTS_CUT.format(shown=limit, total=len(text)) if len(text) > limit else '')
+
+
+SETTINGS_HEAD = ('[Centaur · aviso automático do harness, não é mensagem do usuário] Mudou o que segue desde as instruções '
+                 'iniciais; vale isto no lugar do que elas dizem. Não interrompe nada: siga com o pedido em andamento.\n')
+
+
+def changing_parts(chat, root, mode):
+    """O que o system prompt traz e pode mudar durante um chat."""
+    return {'data': date.today().isoformat(), 'permissoes': granted_prompt(root), 'modo': f'{mode}. {MODE_HELP[mode]}',
+            'meta': goal.instructions(chat).strip(),
+            'skills': ', '.join(skill_catalog.additional_names(root)) + '|' + ', '.join(skill_catalog.local_overrides(root)),
+            'agents': project_instructions(root)}
+
+
+def settings_notice(old, new):
+    """Aviso curto só com as partes que mudaram."""
+    lines = []
+    if old['data'] != new['data']:
+        lines.append(f'Data local: {new["data"]}.')
+    if old['modo'] != new['modo']:
+        lines.append(f'Modo de permissões: {new["modo"]}')
+    if old['permissoes'] != new['permissoes']:
+        lines.append(new['permissoes'].strip() or 'O usuário retirou a liberação dos comandos: nenhum roda sem confirmação por liberação.')
+    if old['meta'] != new['meta']:
+        lines.append(new['meta'] or 'Não há mais meta (/goal) ativa.')
+    if old['skills'] != new['skills']:
+        extra, _, local = new['skills'].partition('|')
+        lines.append(f'Skills adicionais do projeto: {extra or "nenhuma"}. Substituem as do CLI: {local or "nenhuma"}.')
+    if old['agents'] != new['agents']:
+        # O diff costuma ser uma fração do arquivo; quando não é, segue o texto inteiro.
+        diff = '\n'.join(difflib.unified_diff(old['agents'].splitlines(), new['agents'].splitlines(), 'antes', 'agora', lineterm='', n=1))
+        lines.append('AGENTS.md não existe mais nesta pasta; as regras dele deixam de valer.' if not new['agents'] else
+                     'AGENTS.md mudou; estas são as alterações nas instruções do projeto:\n' + neutralize(diff)
+                     if diff and len(diff) < len(new['agents']) else
+                     'AGENTS.md mudou; conteúdo atual das instruções do projeto:\n' + neutralize(new['agents']))
+    return SETTINGS_HEAD + '\n'.join(lines)
+
+
+def stable_system(chat, client, variant, parts, build):
+    """O system prompt que abre a conversa vale enquanto o cache dela viver.
+
+    Ele é o início de toda requisição: trocá-lo faz o provedor reprocessar a conversa inteira sem cache
+    e derruba a sessão nativa. Mudanças seguem como aviso no fim da conversa. Devolve (texto, aviso).
+    """
+    saved, memory = chat.get('system_prompt'), compaction_state(chat)
+    through = memory['through'] if memory else 0
+    known = (isinstance(saved, dict) and isinstance(saved.get('text'), str) and isinstance(saved.get('parts'), dict)
+             and set(saved['parts']) == set(parts))
+    announce = None
+    if known and saved['parts'] != parts:
+        announce = settings_notice(saved['parts'], parts)
+    if known and saved.get('variant') == variant and saved.get('through') == through and cache_warm(chat, client):
+        text = saved['text']
+    else:
+        text = build()
+        if not any(message.get('agent_source') == 'settings' for message in chat['messages'][through:]):
+            announce = None  # Sem aviso antigo na conversa para contradizer, o prompt novo basta.
+    chat['system_prompt'] = {'text': text, 'parts': parts, 'variant': variant, 'through': through}
+    return text, announce
 
 
 def lean_prompt(root):
@@ -302,11 +366,24 @@ def run_turn(chat, client, tools, store, emit, instructions='', progress=None):
     if prune_old_skills(chat, client):
         store.save(chat)
     mode = getattr(tools, 'approval_mode', 'ask')
+    task_instructions = instructions
     instructions += '\nModo de permissões: ' + mode + '. ' + MODE_HELP[mode] + '\n'
     activity = getattr(tools, 'activity', lambda phase: None)
     # Fixed for the whole turn: a grant, a new AGENTS.md or midnight would otherwise change the
     # request prefix mid-turn and make the provider reprocess the conversation without its cache.
     system = {}
+    def open_system(computer):
+        lean, executor = getattr(tools, 'lean', False) is True, getattr(tools, 'executor', False) is True
+        def build():
+            return (lean_prompt(tools.root) if lean else project_prompt(tools.root, computer, executor)) + instructions + goal.instructions(chat)
+        if chat.get('parent_id'):
+            return build()  # Um subagente vive um turno só.
+        # Versão, papel e ferramentas diferentes pedem outro prompt; o resto muda por aviso.
+        variant = hashlib.sha256(json.dumps([__version__, computer, lean, executor, str(tools.root), task_instructions]).encode()).hexdigest()
+        text, announce = stable_system(chat, client, variant, changing_parts(chat, tools.root, mode), build)
+        if announce:
+            messages.append({'role': 'user', 'content': announce, 'agent_source': 'settings', 'agent_kind': 'note'})
+        return text
     max_steps, max_cost = turn_limits()
     steps, repeats = 0, {}
     spent = lambda: (chat.get('spend') or {}).get('cost', 0) if isinstance(chat.get('spend'), dict) else 0
@@ -340,6 +417,8 @@ def run_turn(chat, client, tools, store, emit, instructions='', progress=None):
             options['on_progress'] = tools.native_progress
         if getattr(client, 'keeps_sessions', False) is True:
             options['session_id'] = chat['id']  # Uma conversa nativa por chat ou subagente.
+            if not chat.get('parent_id'):
+                options['persist'] = True  # Um subagente termina com a task; só o chat é reaberto.
             if observations:
                 # Quadros e imagens vão uma vez: a sessão nativa não deve contá-los como histórico.
                 options['transient'] = len(observations)
@@ -348,9 +427,7 @@ def run_turn(chat, client, tools, store, emit, instructions='', progress=None):
         definitions = getattr(tools, 'definitions', TOOLS)
         computer = any(entry['function']['name'].startswith('computer_') for entry in definitions)
         if computer not in system:
-            lean = getattr(tools, 'lean', False) is True
-            executor = getattr(tools, 'executor', False) is True
-            system[computer] = (lean_prompt(tools.root) if lean else project_prompt(tools.root, computer, executor)) + instructions + goal.instructions(chat)
+            system[computer] = open_system(computer)
         payload = [{'role': 'system', 'content': system[computer]}] + model_view(chat, client) + observations
         if prune_tool_results(chat, client, payload, definitions):
             store.save(chat)
@@ -395,7 +472,10 @@ def run_turn(chat, client, tools, store, emit, instructions='', progress=None):
                 if progress: progress('Compactação adiada (resumo demorou ou falhou); o contexto ainda cabe no modelo. '
                                       f'Aguardando {getattr(client, "backend", "modelo")}…')
             if state:
-                payload = [payload[0]] + model_view(chat, client) + observations
+                # A conversa recomeça do resumo: é a hora de o prompt voltar a refletir o estado atual.
+                system.clear()
+                system[computer] = open_system(computer)
+                payload = [{'role': 'system', 'content': system[computer]}] + model_view(chat, client) + observations
                 if (not optional and state.get('partial') and limit
                         and estimate_tokens(payload) + estimate_tokens(definitions) >= limit * .8):
                     raise CompactionPaused('Trecho do contexto compactado; ainda há mensagens grandes para resumir. '

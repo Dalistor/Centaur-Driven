@@ -404,6 +404,8 @@ class NativeClient:
         self.fast_version_checked = False
         # Sessão persistente com ferramentas via MCP; ligada quando o CLI instalado a suporta.
         self.session_mode, self.session_failures = False, 0
+        self.codex_fields = frozenset()
+        self.resume_mode = False  # Conversa gravada pelo CLI, retomável ao reabrir o chat.
         if backend == 'claude':
             # Janelas informadas pelo próprio CLI em respostas anteriores.
             self.quota_windows.update(restore_windows(models.load_quota('claude')))
@@ -520,6 +522,13 @@ class NativeClient:
                                           cancel_event=cancel_event, on_progress=on_progress, on_usage=on_usage)
         return (self.redact(result[0]), result[1]) if result else None
 
+    @property
+    def session_type(self):
+        if self.backend == 'codex':
+            from .codex_session import CodexSession
+            return CodexSession
+        return native_session.NativeSession
+
     def check_available(self):
         arguments = [self.command, 'exec', '--help'] if self.backend == 'codex' else [self.command, '--help']
         required = ('--model', '--ignore-user-config', '--ignore-rules', '--output-schema', '--output-last-message', '--json', '--ephemeral') if self.backend == 'codex' else (
@@ -530,8 +539,16 @@ class NativeClient:
             raise RuntimeError(f'Não foi possível iniciar {self.backend}; confira a instalação oficial.') from None
         if result.returncode or any(flag not in result.stdout for flag in required):
             raise RuntimeError(f'Atualize {self.backend}: a integração requer saída estruturada e isolamento de ferramentas/configuração.')
-        self.session_mode = (self.backend == 'claude' and all(flag in result.stdout for flag in native_session.REQUIRED_FLAGS)
-                             and os.environ.get('CENTAUR_NATIVE_SESSION', '1').lower() not in ('0', 'false', 'off'))
+        wanted = os.environ.get('CENTAUR_NATIVE_SESSION', '1').lower() not in ('0', 'false', 'off')
+        if self.backend == 'codex':
+            from .codex_session import capabilities
+            self.codex_fields = capabilities(self.command) if wanted else frozenset()
+            self.session_mode = resumes = bool(self.codex_fields)
+        else:
+            self.session_mode = wanted and all(flag in result.stdout for flag in native_session.REQUIRED_FLAGS)
+            resumes = all(flag in result.stdout for flag in native_session.RESUME_FLAGS)
+        self.resume_mode = (self.session_mode and resumes
+                            and os.environ.get('CENTAUR_NATIVE_RESUME', '1').lower() not in ('0', 'false', 'off'))
 
     def check_authentication(self):
         variables = ('OPENAI_API_KEY', 'CODEX_API_KEY') if self.backend == 'codex' else ('ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN')
@@ -578,7 +595,7 @@ class NativeClient:
             arguments += ['-']
         return arguments
 
-    def complete(self, model, messages, tools, *, cost_tier=None, session_id=None, effort='default', cancel_event=None, speed='standard', request_timeout=None, on_progress=None, on_delta=None, transient=0):
+    def complete(self, model, messages, tools, *, cost_tier=None, session_id=None, effort='default', cancel_event=None, speed='standard', request_timeout=None, on_progress=None, on_delta=None, transient=0, persist=False):
         if request_timeout is not None and (isinstance(request_timeout, bool)
                 or not isinstance(request_timeout, (int, float)) or not 0 < request_timeout <= 3600):
             raise ValueError('Tempo limite de requisição inválido.')
@@ -596,13 +613,13 @@ class NativeClient:
         self.check_speed(model, speed)
         # Sem sessão persistente, esta etapa reenvia a conversa inteira sem cache: conta como reinício.
         fallback = (('sem_sessao', 'sessão persistente desativada após falhas seguidas; cada etapa reenvia o histórico')
-                    if self.backend == 'claude' and tools and not self.session_mode and self.session_failures else None)
+                    if tools and not self.session_mode and self.session_failures else None)
         if self.session_mode and tools:
             try:
                 reply = native_session.complete(self, self.fixed_model if model is None else model, messages, tools,
                                                 effort=effort, speed=speed, timeout=timeout, owner=session_id,
                                                 cancel_event=cancel_event, on_progress=on_progress, on_delta=on_delta,
-                                                transient=transient)
+                                                transient=transient, persist=persist)
                 self.session_failures = 0
                 return reply
             except native_session.SessionUnavailable as error:

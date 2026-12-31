@@ -489,20 +489,43 @@ fecha a conexão, o que interrompe a geração nos provedores compatíveis. Falh
 (HTTP 408/429/5xx, erro de conexão ou stream interrompido) são repetidas até três vezes com
 espera crescente, dentro do prazo da requisição; nada de uma resposta parcial é executado.
 Modelos `anthropic/*` recebem o marcador de cache de prompt automático; os demais provedores
-compatíveis fazem cache do prefixo por conta própria. `CENTAUR_OPENROUTER_STREAM=0` e
+compatíveis fazem cache do prefixo por conta própria. Com `openrouter/auto`, o marcador vai a partir da
+segunda chamada enquanto o roteador mantiver a conversa em um modelo `anthropic/*`. `CENTAUR_OPENROUTER_STREAM=0` e
 `CENTAUR_PROMPT_CACHE=0` desativam cada recurso.
 
 Com o backend Claude, o CLI permanece aberto durante o chat: a conversa é nativa (com o cache
 de prompt do próprio CLI) e as ferramentas do Centaur são chamadas por um servidor MCP local,
 continuando sujeitas às permissões, hooks e histórico do Centaur. Compactação, `/retry` após
-erro, troca de modelo ou interrupção reiniciam a sessão a partir do histórico salvo. Sessões
-ociosas por cinco minutos são encerradas. `CENTAUR_NATIVE_SESSION=0`, ou um CLI sem as opções
-necessárias, volta ao modo de uma chamada por etapa. O backend Codex continua nesse modo.
+erro e troca de modelo reiniciam a sessão a partir do histórico salvo, reenviado sem cache. Ctrl+C
+seguido de `/retry` continua a mesma conversa nativa. Sessões ociosas por 30 minutos são encerradas.
+
+A conversa nativa do chat principal é gravada pelo próprio CLI: ao reabrir o Centaur, depois da pausa
+de 30 minutos ou se o CLI cair entre etapas, ela é retomada (`--resume`) em vez de reenviar o
+histórico. Isso vale enquanto o cache do provedor ainda pode existir (uma hora na assinatura, cinco
+minutos com `ANTHROPIC_API_KEY`); depois, a conversa recomeça do histórico salvo, já com a poda de
+resultados antigos. A transcrição fica na pasta do Claude (`~/.claude/projects`), fora do projeto, e é
+apagada quando o chat é excluído ou a conversa deixa de servir; em `~/.config/centaur/native-sessions` ficam só
+identificadores. Subagentes não são gravados. `CENTAUR_NATIVE_RESUME=0` desativa a gravação e a retomada.
+
+Em todos os backends, o system prompt que abre a conversa não muda enquanto o cache dela estiver
+quente. Liberação de comando, modo de permissões, meta, data, skills e `AGENTS.md` alterados durante o
+chat seguem como um aviso curto no fim da conversa, e entram no prompt na próxima vez que ela recomeçar.
+
+`CENTAUR_NATIVE_SESSION=0`, ou um CLI sem as opções
+necessárias, volta ao modo de uma chamada por etapa.
+
+O backend Codex funciona do mesmo jeito, pelo `codex app-server`: uma conversa nativa por chat, que recebe só o
+que mudou e é retomada ao reabrir o Centaur (até 30 minutos depois do último uso). As ferramentas do Centaur são as únicas com
+acesso ao projeto: o ambiente local do Codex fica desligado, os servidores MCP, hooks e plugins pessoais não são
+carregados e qualquer aprovação nativa é recusada. Diferenças em relação à chamada por etapa: modelo e effort
+em "padrão" seguem o `config.toml` do Codex, e a conversa do chat principal fica em `~/.codex/sessions` e
+aparece na lista de sessões dele até o chat ser excluído. Com `CODEX_API_KEY`, a chave é usada no lugar do
+login salvo. Um Codex sem ferramentas dinâmicas no app-server segue com uma chamada por etapa.
 
 Resultados antigos e volumosos de ferramentas saem do contexto enviado (o histórico salvo permanece
 íntegro) antes de recorrer ao resumo por IA aos 80% da janela de trabalho. Essa poda reescreve
 mensagens antigas e por isso invalida o cache do provedor: com o cache frio (retomada de um chat, pausa
-de mais de 5 minutos, sessão nativa do Claude encerrada) ela começa a 40%; com o cache quente, espera
+de mais de 5 minutos, sessão nativa do Claude ou do Codex encerrada) ela começa a 40%; com o cache quente, espera
 até os 80%, logo antes do resumo.
 A janela de trabalho é a do modelo limitada a 150 mil tokens: como cada chamada reenvia todo
 o contexto ativo, encher uma janela de 400 mil ou 1 milhão multiplica o custo de cada passo.

@@ -1,5 +1,16 @@
 # Changelog
 
+## Não lançado
+
+- Menos gasto de tokens: liberar um comando, trocar o modo de permissões, usar `/goal`, editar o `AGENTS.md` ou
+  virar o dia não reinicia mais a sessão do Claude nem invalida o cache. A mudança segue como aviso curto.
+- `/retry` depois de Ctrl+C continua a mesma conversa nativa, sem reenviar o histórico.
+- Fechar e reabrir o Centaur retoma a conversa do Claude gravada pelo CLI enquanto o cache dela pode existir (uma
+  hora na assinatura, cinco minutos com chave de API). `CENTAUR_NATIVE_RESUME=0` desativa.
+- O backend Codex passa a manter uma conversa nativa por chat (`codex app-server`), com as mesmas economias: cada
+  etapa envia só o que mudou, em vez da conversa inteira. Um Codex antigo continua no modo de uma chamada por etapa.
+- `openrouter/auto` marca o cache de prompt enquanto o roteador estiver usando um modelo `anthropic/*`.
+
 ## 1.16.0 — 2026-12-30
 
 - Nova marca: a Convergência vira um arco armado, metade prata e metade verde, com a flecha verde no centro.

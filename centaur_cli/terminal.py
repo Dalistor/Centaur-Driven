@@ -1672,7 +1672,8 @@ class Terminal:
             if message.get('agent_source'):
                 source = message['agent_source']
                 append_text('↳ Checagem de fim de turno' if source == 'hook' else '↳ Meta (/goal)' if source == 'goal'
-                            else '↳ Agente ' + str(source)[:8], 'warning' if source in ('hook', 'goal') else 'action')
+                            else '↳ Configuração atualizada para o agente' if source == 'settings'
+                            else '↳ Agente ' + str(source)[:8], 'warning' if source in ('hook', 'goal', 'settings') else 'action')
                 report = report_payload(content) if message.get('agent_kind') == 'report' else None
                 if report is not None:
                     append_report(report)

@@ -135,6 +135,23 @@ def transient_error(result):
     return None
 
 
+def cache_marks(messages):
+    """Cópia com até três marcadores: prompt, fim da requisição anterior (lido do cache) e fim desta (gravado)."""
+    replies = [index for index, message in enumerate(messages) if message.get('role') == 'assistant']
+    chosen = {max((index for index, message in enumerate(messages) if message.get('role') == 'system'), default=-1),
+              replies[-1] - 1 if replies else -1, len(messages) - 1}
+    result = list(messages)
+    for index in chosen - {-1}:
+        content = messages[index].get('content')
+        blocks = [{'type': 'text', 'text': content}] if isinstance(content, str) else list(content or [])
+        position = next((place for place in reversed(range(len(blocks)))
+                         if blocks[place].get('type') == 'text' and blocks[place]['text'].strip()), None)
+        if position is not None:
+            blocks[position] = {**blocks[position], 'cache_control': {'type': 'ephemeral'}}
+            result[index] = {**messages[index], 'content': blocks}
+    return result
+
+
 class OpenRouter:
     backend = 'openrouter'
     allows_model_routing = True
@@ -159,6 +176,7 @@ class OpenRouter:
         # Esperas, em segundos, antes de repetir falhas transitórias (429, 5xx, conexão).
         self.retry_delays = (1, 2, 4)
         self.stream = os.environ.get('CENTAUR_OPENROUTER_STREAM', '1').lower() not in ('0', 'false', 'off')
+        self.resolved = {}  # Modelo que o roteador usou por último em cada conversa.
         self.cache = os.environ.get('CENTAUR_PROMPT_CACHE', '1').lower() not in ('0', 'false', 'off')
 
     def request_json(self, request, timeout, cancel_event=None, on_delta=None):
@@ -416,7 +434,12 @@ class OpenRouter:
         # Anthropic só cacheia com marcador; o breakpoint automático acompanha a conversa.
         # Os demais provedores compatíveis fazem cache do prefixo sem marcação.
         cached = self.cache and isinstance(model, str) and model.lstrip('~').startswith('anthropic/')
-        if cached:
+        routed = not model or str(model).startswith('openrouter/')
+        if routed and self.cache and str(self.resolved.get(session_id) or '').startswith('anthropic/'):
+            # O roteador mantém o modelo da conversa: o marcador só vai quando ele é um que o exige. Vai nos blocos,
+            # e não na raiz, para não restringir a rota se o roteador trocar de modelo.
+            payload['messages'], cached = cache_marks(messages), True
+        elif cached:
             payload['cache_control'] = {'type': 'ephemeral'}
         if self.stream:
             payload['stream'] = True
@@ -462,13 +485,18 @@ class OpenRouter:
                     # corrected reply without replaying it or changing the model.
                     if on_delta is not None:
                         on_delta('')
-                    payload['messages'] = [*messages, {'role': 'user', 'content':
+                    payload['messages'] = [*payload['messages'], {'role': 'user', 'content':
                         'Aviso local do Centaur: a última resposta foi rejeitada: '
                         + self._error_detail(error) + ' Nenhuma ferramenta dessa resposta foi executada. '
                         'Retome a tarefa com uma resposta completa; use somente as ferramentas disponíveis '
                         'e argumentos JSON nos tipos e campos dos schemas fornecidos. '
                         'Não repita operações já concluídas no histórico.'}]
                     continue
+                if routed and session_id and isinstance(result.get('model'), str):
+                    self.resolved.pop(session_id, None)
+                    self.resolved[session_id] = result['model']
+                    while len(self.resolved) > 256:
+                        self.resolved.pop(next(iter(self.resolved)))
                 return ModelReply(json.loads(self.redact(json.dumps(message))),
                                   self.redact(str(result['model'])) if result.get('model') else None,
                                   result.get('usage') if isinstance(result.get('usage'), dict) else None,
